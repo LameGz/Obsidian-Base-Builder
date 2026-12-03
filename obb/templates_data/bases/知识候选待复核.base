@@ -1,0 +1,17 @@
+filters:
+  and:
+    - 'file.ext == "md"'
+    - 'file.inFolder("06_会话与记忆/02_知识候选")'
+    - 'note.review_status == "pending"'
+views:
+  - type: table
+    name: 知识候选待复核
+    order:
+      - file.name
+      - note.kind
+      - note.source_session
+      - note.confidence
+      - file.mtime
+    sort:
+      - property: file.mtime
+        direction: DESC

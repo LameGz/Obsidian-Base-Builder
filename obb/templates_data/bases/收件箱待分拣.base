@@ -1,0 +1,16 @@
+filters:
+  and:
+    - 'file.ext == "md"'
+    - 'file.inFolder("00_收件箱")'
+    - 'note.status != "processed"'
+views:
+  - type: table
+    name: 收件箱待分拣
+    order:
+      - file.name
+      - note.status
+      - note.domain
+      - file.mtime
+    sort:
+      - property: file.mtime
+        direction: DESC

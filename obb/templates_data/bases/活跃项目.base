@@ -1,0 +1,19 @@
+filters:
+  and:
+    - 'file.ext == "md"'
+    - 'file.inFolder("01_项目")'
+    - or:
+        - 'note.status == "active"'
+        - 'note.status == "in-progress"'
+        - 'note.status == "blocked"'
+views:
+  - type: table
+    name: 活跃项目
+    order:
+      - file.name
+      - note.status
+      - note.deadline
+      - file.mtime
+    sort:
+      - property: file.mtime
+        direction: DESC

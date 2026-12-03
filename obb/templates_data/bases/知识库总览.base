@@ -1,0 +1,24 @@
+filters:
+  and:
+    - 'file.ext == "md"'
+    - or:
+        - 'file.inFolder("01_项目")'
+        - 'file.inFolder("02_领域")'
+        - 'file.inFolder("03_资源")'
+        - 'file.inFolder("06_会话与记忆/03_稳定记忆")'
+    - 'note.status != "superseded"'
+views:
+  - type: table
+    name: 知识库总览
+    order:
+      - file.name
+      - note.domain
+      - note.status
+      - note.canonical
+      - file.mtime
+    sort:
+      - property: file.mtime
+        direction: DESC
+    groupBy:
+      property: note.domain
+      direction: ASC

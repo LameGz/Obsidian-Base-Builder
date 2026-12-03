@@ -1,0 +1,15 @@
+filters:
+  and:
+    - 'file.ext == "md"'
+    - 'file.inFolder("06_会话与记忆/01_会话档案")'
+views:
+  - type: table
+    name: 智能体会话记录
+    order:
+      - file.name
+      - note.date
+      - note.host
+      - note.redacted_count
+    sort:
+      - property: note.date
+        direction: DESC

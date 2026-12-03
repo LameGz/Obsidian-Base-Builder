@@ -1,0 +1,51 @@
+{
+  "schemaVersion": "0.1.0",
+  "name": "知识库剪藏",
+  "behavior": "create",
+  "noteContentFormat": "# {{title}}\n\n## 分类参考\n\n@@taxonomy@@\n\n## 正文\n\n{{content}}",
+  "properties": [
+    {
+      "name": "type",
+      "value": "clipping",
+      "type": "text"
+    },
+    {
+      "name": "source",
+      "value": "{{url}}",
+      "type": "text"
+    },
+    {
+      "name": "author",
+      "value": "{{author}}",
+      "type": "text"
+    },
+    {
+      "name": "clipped",
+      "value": "{{date|date:\"YYYY-MM-DD\"}}",
+      "type": "date"
+    },
+    {
+      "name": "status",
+      "value": "unread",
+      "type": "text"
+    },
+    {
+      "name": "domain",
+      "value": "",
+      "type": "text"
+    },
+    {
+      "name": "subdomain",
+      "value": "",
+      "type": "text"
+    },
+    {
+      "name": "content_type",
+      "value": "",
+      "type": "text"
+    }
+  ],
+  "triggers": [],
+  "noteNameFormat": "{{title}}",
+  "path": "00_收件箱"
+}

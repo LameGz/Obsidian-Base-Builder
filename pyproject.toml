@@ -1,0 +1,21 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "obsidian-base-builder"
+version = "2.0.0"
+description = "Obsidian PARA vault and local AI agent memory loop builder"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = []
+
+[project.scripts]
+obb = "obb.cli:main"
+
+[tool.setuptools]
+packages = ["obb"]
+include-package-data = false
+
+[tool.setuptools.package-data]
+obb = ["templates_data/*.json", "templates_data/*.md", "templates_data/*.py", "templates_data/*/*.md", "templates_data/bases/*.base"]
