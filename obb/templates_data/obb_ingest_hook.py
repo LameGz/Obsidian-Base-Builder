@@ -30,6 +30,8 @@ def _receipt(vault, source, host, state, attempt, code=None):
 
 def worker(vault, source, host):
     """Detached importer. Allow a live transcript to finish flushing before reading."""
+    # Compare resolved paths throughout, including Windows short-name aliases.
+    vault, source = vault.resolve(), source.resolve()
     for attempt, delay in enumerate((0.35, 1, 3), 1):
         time.sleep(delay)
         try:
@@ -51,7 +53,7 @@ def worker(vault, source, host):
 def main():
     try:
         if len(sys.argv) == 5 and sys.argv[1] == "--worker" and sys.argv[2] in ("codex", "claude"):
-            worker(Path(sys.argv[3]).resolve(), Path(sys.argv[4]).resolve(), sys.argv[2])
+            worker(Path(sys.argv[3]), Path(sys.argv[4]), sys.argv[2])
             return
         if len(sys.argv) != 2 or sys.argv[1] not in ("codex", "claude"):
             raise ValueError("invalid host")

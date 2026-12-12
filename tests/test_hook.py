@@ -37,8 +37,10 @@ class HookTests(unittest.TestCase):
     def test_worker_retry_and_receipt(self):
         failed = subprocess.CompletedProcess([], 1, stderr=b"example private text")
         passed = subprocess.CompletedProcess([], 0)
+        # Exercise an alternate spelling even on hosts without Windows short paths.
+        alias = self.vault / ".." / self.vault.name
         with patch("subprocess.run", side_effect=[failed, passed]), patch("time.sleep"):
-            hook.worker(self.vault, self.source, "codex")
+            hook.worker(alias, self.source, "codex")
         files = list((self.vault / ".obb-cache/hooks").glob("*.json"))
         self.assertEqual(len(files), 1)
         raw = files[0].read_text(encoding="utf8")

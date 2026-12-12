@@ -31,7 +31,7 @@ class ScaffoldRegressionTests(unittest.TestCase):
         self.assertEqual({action for action, _ in integrate(self.vault, "all", out)}, {"skipped"})
         self.assertTrue(all(read_text(path) == "local edit" for path in original))
         integrate(self.vault, "codex", out, overwrite=True)
-        self.assertEqual(read_text(out / "AGENTS.md"), original[out / "AGENTS.md"])
+        self.assertEqual(read_text(out / "AGENTS.md"), original[(out / "AGENTS.md").resolve()])
         self.assertEqual(read_text(out / "CLAUDE.md"), "local edit")
         integrate(self.vault, "all", out, overwrite=True)
         self.assertEqual({path: read_text(path) for path in original}, original)
