@@ -4,7 +4,7 @@
 obb integrate ./my-vault --target all --out ./obb-integrations
 ```
 
-默认输出到模板目录下的 `integrations/`，也可只选一个目标。
+默认输出到模板目录下的 `integrations/`，也可只选一个目标。已有文件内容不同时默认显示 `skipped`。需要更新时建议先导出到新目录对比，`--overwrite` 会替换选定的已有文件，包括共享的 Skill。更新 CLI 后需同步更新宿主中的脚本和规则。
 
 | 目标 | 使用方式 |
 | --- | --- |
@@ -22,7 +22,11 @@ obb integrate ./my-vault --target all --out ./obb-integrations
 
 设置 `OBB_VAULT` 为所选知识库的绝对路径，确认宿主的 Python 环境可运行 `python -m obb`。Claude 默认使用 `python3`，Windows 可按 PATH 改为 `python`，使用能展开 `CLAUDE_PROJECT_DIR` 的 shell。Codex 模板从 Git 根目录定位脚本。
 
-Claude 的 `Stop`、`SessionStart` 和 Codex 的 `Stop`、`SessionEnd` 从标准输入获取宿主的 `transcript_path`。辅助脚本在后台调用导入。若导出未生成或目标未初始化，脚本直接返回。后台归档遇到问题时，用 `obb ingest ./my-vault --source ./example.jsonl --host codex --dry-run` 查看诊断。Cursor 与 OpenCode 可使用 SpecStory Markdown 或通用 JSON。[Claude Hooks](https://code.claude.com/docs/en/hooks) · [Codex Hooks](https://learn.chatgpt.com/docs/hooks) · [SpecStory Cursor 集成](https://docs.specstory.com/integrations/cursor)
+Claude 的 `Stop`、`SessionStart` 和 Codex 的 `Stop`、`SessionEnd` 从标准输入的 UTF-8 JSON 获取宿主的 `transcript_path`。未指定 Vault 或宿主没提供路径时跳过归档。目标库需有 `.obb.json`。路径有效时，脚本启动后台任务，在等待 0.35 秒后读取 JSONL。文件尚未就绪、导入失败或导入期间继续追加时，间隔 1 秒和 3 秒再试，共至多 3 次，每次最多等待 120 秒。
+
+本地状态保存在 `.obb-cache/hooks/<host>-<路径摘要>.json`，包含状态、时间、尝试次数和退出码，不保存原文与完整路径。`queued` 表示已排队，`retrying` 正在重试，`ok` 表示本次读取成功，`failed` 表示任务未完成。宿主命令返回不代表导入已经结束。`doctor` 会提示失败和超过 10 分钟未完成的任务。检查宿主 Python 环境后可运行 `obb ingest ./my-vault --source ./example.jsonl --host codex --dry-run` 验证，再移除 `--dry-run` 手动补录。手动补录不改旧 Hook 的状态文件，下一次同源 Hook 会刷新它。
+
+Cursor 与 OpenCode 可使用 SpecStory Markdown 或通用 JSON。[Claude Hooks](https://code.claude.com/docs/en/hooks) · [Codex Hooks](https://learn.chatgpt.com/docs/hooks) · [SpecStory Cursor 集成](https://docs.specstory.com/integrations/cursor)
 
 ## 会话与候选 JSON
 

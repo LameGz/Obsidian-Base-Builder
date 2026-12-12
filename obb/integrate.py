@@ -2,13 +2,13 @@
 
 from pathlib import Path
 
-from .config import DATA, json_text, read_json, read_text, write_text
+from .config import DATA, checked_write, json_text, read_json, read_text
 
 TARGETS = ("claude", "codex", "cursor", "opencode", "web-clipper", "qmd", "basic-memory")
 ROUTING = """# Obsidian 知识库路由
 
 - 使用用户确认的库目录，读取 `.obb.json` 确认各目录职责。
-- 先执行 `obb recall "<vault>" "<查询>" --json`，打开命中笔记复核来源与适用范围。
+- 先执行 `obb recall "<vault>" "<查询>" --canonical-only --json`，打开命中笔记复核来源与适用范围。需要普通项目和领域笔记时再去掉 `--canonical-only`。
 - 使用 `obb ingest` 把会话归档到专用目录。PARA 目录只接收经复核的知识或项目材料。
 - 提炼为 JSON 后用 `obb distill "<vault>" --from-json candidates.json` 提交待复核候选。
 - 保留人写的属性和正文。由用户决定哪些候选应晋升，复用时以当前证据和要求为准。
@@ -45,7 +45,7 @@ def _clipper(vault):
     return template
 
 
-def integrate(vault, target, out=None):
+def integrate(vault, target, out=None, overwrite=False):
     selected = set(TARGETS if target == "all" else (target,))
     output = Path(out).expanduser().resolve() if out else vault.path(vault.folders["templates"], "integrations")
     files = {"obsidian-pkm-memory/SKILL.md": read_text(DATA / "skill_obsidian_pkm.md")}
@@ -82,12 +82,13 @@ def integrate(vault, target, out=None):
         path = output / name
         if not path.resolve().is_relative_to(output):
             raise ValueError(f"集成输出路径超出目标目录：{name}")
-        if path.exists() and read_text(path) == content:
+        existing = read_text(path) if path.exists() else None
+        if existing == content:
             action = "unchanged"
-        elif path.exists() and name in ("AGENTS.md", "CLAUDE.md", "opencode.json"):
+        elif existing is not None and not overwrite:
             action = "skipped"
         else:
-            write_text(path, content)
+            checked_write(path, content, existing)
             action = "written"
         results.append((action, str(path)))
     return results

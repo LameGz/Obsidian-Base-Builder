@@ -72,12 +72,14 @@ def _parser():
     search.add_argument("--top", type=_positive, default=5)
     search.add_argument("--include-sessions", action="store_true")
     search.add_argument("--include-all", action="store_true")
+    search.add_argument("--canonical-only", action="store_true", help="仅检索标记为 canonical: true 的活跃知识")
     search.add_argument("--domain")
     search.add_argument("--json", action="store_true")
 
     export = command("integrate", "导出智能体和剪藏集成文件")
     export.add_argument("--target", required=True, choices=(*TARGETS, "all"))
     export.add_argument("--out", help="集成文件输出目录")
+    export.add_argument("--overwrite", action="store_true", help="覆盖所选目标的已有集成文件，包含人工改动")
     return parser
 
 
@@ -104,8 +106,10 @@ def _check(args, vault):
 
 
 def _search(args, vault):
+    if args.canonical_only and (args.include_all or args.include_sessions):
+        raise ValueError("--canonical-only 不能与 --include-all 或 --include-sessions 同用")
     results = recall(vault, args.query, top=args.top, include_sessions=args.include_sessions,
-                     include_all=args.include_all, domain=args.domain)
+                     include_all=args.include_all, domain=args.domain, canonical_only=args.canonical_only)
     if args.json:
         print(json_text(results), end="")
     elif results:
@@ -163,7 +167,7 @@ def main(argv=None):
         elif name == "recall":
             return _search(args, vault)
         elif name == "integrate":
-            _rows(integrate(vault, args.target, args.out))
+            _rows(integrate(vault, args.target, args.out, overwrite=args.overwrite))
         return 0
     except (OSError, ValueError) as error:
         _error(f"obb：{error}")

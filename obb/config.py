@@ -5,6 +5,7 @@ import os
 import re
 import tempfile
 from contextlib import contextmanager
+from contextvars import ContextVar
 from pathlib import Path, PurePosixPath
 
 DATA = Path(__file__).with_name("templates_data")
@@ -38,9 +39,24 @@ def json_text(value):
     return json.dumps(value, ensure_ascii=False, indent=2) + "\n"
 
 
+_write_guard = ContextVar("obb_write_guard", default=None)
+
+
+def _check_snapshot(path, expected):
+    actual = read_text(path) if path.is_file() else None
+    if path.is_symlink() or actual != expected:
+        raise ValueError(f"{path.name} 已被修改或移动，已停止覆盖。请核对后重试")
+
+
 def write_text(path, content):
     """Replace one file atomically and avoid touching identical content."""
-    if path.is_file() and read_text(path) == content:
+    guard = _write_guard.get()
+    guarded = guard is not None and guard[0] == path
+    if guarded:
+        _check_snapshot(path, guard[1])
+        if guard[1] == content:
+            return False
+    elif path.is_file() and read_text(path) == content:
         return False
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, temporary = tempfile.mkstemp(dir=path.parent, prefix=".obb-", suffix=".tmp")
@@ -49,10 +65,29 @@ def write_text(path, content):
             stream.write(content)
         if path.exists():
             os.chmod(temporary, path.stat().st_mode)
-        os.replace(temporary, path)
+        if guarded:
+            # External editors do not participate in the OBB lock. Check again
+            # after staging, immediately before committing this file.
+            _check_snapshot(path, guard[1])
+        if guarded and guard[1] is None:
+            if os.name == "nt":
+                os.rename(temporary, path)  # Windows refuses an existing target.
+            else:
+                os.link(temporary, path)
+        else:
+            os.replace(temporary, path)
     finally:
         Path(temporary).unlink(missing_ok=True)
     return True
+
+
+def checked_write(path, content, expected, *, writer=write_text):
+    """Guard a read/modify/write operation against a stale snapshot. None means new."""
+    token = _write_guard.set((path, expected))
+    try:
+        return writer(path, content)
+    finally:
+        _write_guard.reset(token)
 
 
 def folder_value(value):
@@ -80,10 +115,10 @@ def slug(value, fallback="note"):
     return cleaned if safe_component(cleaned) else f"{fallback}-{cleaned}" if cleaned else fallback
 
 
-def available_note(folder, stem):
+def available_note(folder, stem, *, reserved=()):
     candidate = folder / f"{stem}.md"
     number = 2
-    while candidate.exists() or candidate.is_symlink():
+    while candidate in reserved or candidate.exists() or candidate.is_symlink():
         candidate = folder / f"{stem}-{number}.md"
         number += 1
     return candidate
@@ -101,6 +136,8 @@ class Vault:
             raise ValueError("知识库目录不存在，先运行 obb init")
         if not isinstance(data, dict) or not isinstance(data.get("folders", {}), dict):
             raise ValueError(".obb.json 应包含 folders 对象")
+        self.stored_config = data
+        self.requested_engine = engine
         self.folders = DEFAULT_FOLDERS | data.get("folders", {})
         self.folders = {role: folder_value(value) for role, value in self.folders.items()}
         paths = [value.casefold() for value in self.folders.values()]
@@ -134,9 +171,13 @@ class Vault:
     def link(self, path):
         return f"[[{self.relative(path.with_suffix(''))}]]"
 
-    def files(self, folder=None):
+    def files(self, folder=None, *, onerror=None):
         directory = self.root if folder is None else folder
-        for parent, dirs, files in os.walk(directory):
+
+        def fail(error):
+            raise error
+
+        for parent, dirs, files in os.walk(directory, onerror=onerror or fail):
             dirs[:] = sorted(
                 name for name in dirs if not name.startswith(".")
                 and not (Path(parent) / name).is_symlink()
@@ -153,6 +194,8 @@ class Vault:
 
     def taxonomy(self):
         path = self.path(self.folders["templates"], "_taxonomy.json")
+        if self.config_path.is_file() and not path.is_file():
+            raise ValueError("缺少 _taxonomy.json，请恢复原分类字典或运行 obb upgrade")
         data = read_json(path if path.exists() else DATA / "taxonomy.json")
         if (
             not isinstance(data, dict) or not isinstance(data.get("domains"), dict)

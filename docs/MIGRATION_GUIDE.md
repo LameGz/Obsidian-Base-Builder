@@ -1,6 +1,16 @@
-# 从 v1 迁移
+# 升级与迁移
 
-## 补齐已有布局
+## 从 2.0.0 升级至 2.0.1
+
+1. 备份 Vault 与宿主配置。新版 CLI 安装后用 `obb --version` 确认版本。在副本运行 `obb doctor ./vault-copy --strict`。若分类字典丢失，先从备份恢复自定义字典。直接运行 `upgrade` 会补入内置的默认字典。
+2. 用 `obb integrate ./vault-copy --target all --out ./obb-integrations-2.0.1` 导出到新目录，合并配置并更新宿主正在使用的 `obb_ingest_hook.py`。旧脚本不会自动更新。重导默认跳过不同内容，显式 `--overwrite` 会替换所选目标及共享 Skill 的文件。
+3. 旧通用会话如果只使用文件名作为 ID，重新导入前先把对应档案的 `session_id` 写入 JSON 或 Markdown 属性区。缺 ID 的新通用导出使用路径摘要，移动文件前应固定 ID。冲突时核实原始来源，避免将两个同名导出合成一次会话。
+4. 旧候选保留唯一的一对 `## 摘要` 与 `## 复核备注` 标题。来源链接失效时，核对后修正 `source_session` 再蒸馏。新候选只晋升 `obb:summary` 标记内的正文。检查历史归档、旧的正式笔记和备份中是否已有重复消息、未遮蔽的内容或误入正文的备注，升级不会批量改写这些资料。
+5. 发现 `incomplete-promotion` 时先核对前驱、候选与目标，再用原命令重试。遇到 `revision-fork` 或重复 UID 应先人工确认保留哪份记录，工具不会自动删除笔记。修改已有库的模板引擎前需使 `.obb.json`、日记设置和 Templater 规则保持一致。
+
+## 从 v1 迁移
+
+### 补齐已有布局
 
 1. 先备份库，在副本上运行 `obb doctor ./vault-copy --json`。
 2. 如旧库使用自定义目录名，先创建 `.obb.json` 并登记[目录映射](ARCHITECTURE.md)。

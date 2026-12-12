@@ -1,201 +1,250 @@
-# Obsidian Base Builder (`obb`)
+<p align="center">
+  <img src="docs/assets/banner.png" alt="Obsidian Base Builder 2.0.1 · 把对话里的决定留在 Obsidian 里" width="100%">
+</p>
 
-> **把 Obsidian 打造成开箱即用的个人知识库 + AI 智能体记忆中枢。**  
-> 一条命令构建 **中文 PARA 目录 + 原生 Obsidian Bases 看板 + 智能体会话自动存取闭环**——零第三方依赖、零社区插件即可使用、绝不覆盖人工手写笔记。
+<p align="center">
+  <a href="docs/MIGRATION_GUIDE.md"><img src="https://img.shields.io/badge/version-2.0.1-0F172A?style=flat-square" alt="2.0.1 升级指南"></a>
+  <img src="https://img.shields.io/badge/Python-3.10%2B-2563EB?style=flat-square" alt="Python 3.10+">
+  <a href="pyproject.toml"><img src="https://img.shields.io/badge/runtime-stdlib%20only-0F766E?style=flat-square" alt="运行时只用 Python 标准库"></a>
+  <a href="tests/"><img src="https://img.shields.io/badge/tests-64%20cases-0F766E?style=flat-square" alt="64 项自动化测试"></a>
+</p>
 
-![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white)
-![Zero Dependencies](https://img.shields.io/badge/Runtime_Deps-Zero_(Stdlib_Only)-2ea44f)
-![Obsidian Bases](https://img.shields.io/badge/Obsidian-Native_Bases_Ready-7C3AED?logo=obsidian&logoColor=white)
-![Agents](https://img.shields.io/badge/Agents-Claude_%7C_Codex_%7C_Cursor_%7C_OpenCode-111827)
+<p align="center">
+  <b>Obsidian Base Builder（obb）帮你搭好中文知识库，把 AI 会话里确认过的决定留给下次用。</b><br>
+  一条命令建好 PARA 目录、9 套模板和 5 张原生 Bases 看板。<br>
+  聊完，日记里有原文链接。决定变了，查得到新规，也找得回当初的理由。
+</p>
 
----
+<p align="center">
+  <a href="#为什么做它">为什么做它</a> ·
+  <a href="#它是怎么工作的">工作方式</a> ·
+  <a href="#实测效果">实测效果</a> ·
+  <a href="#攒下来的东西长什么样">库里有什么</a> ·
+  <a href="#跑起来">跑起来</a> ·
+  <a href="#接入你用的工具">工具接入</a> ·
+  <a href="#文档">文档</a>
+</p>
 
-## 为什么做这个工具？
+<br>
 
-很多人搭完 Obsidian 知识库两周就吃灰，同时每天和 Claude Code / Codex / Cursor 聊出大量有价值的架构决策和踩坑经验，却全沉在了终端历史里。`Obsidian Base Builder v2.0` 专注解决四个核心痛点：
+## 为什么做它
 
-1. **降低启动阻力**：告别手抄模板和 JSON，10 秒生成带首页、5 张原生 `.base` 看板、9 套模板和分类字典的完整 Vault；默认使用 Obsidian 核心模板语法，**不装任何社区插件也能直接用**。
-2. **会话不丢，也不污染知识库**：自动把多宿主智能体会话**脱敏归档**到独立隔离区并回链当日日志，经过蒸馏和人工复核后，才晋升到正式知识库，不往 PARA 倒聊天垃圾。
-3. **人工共编绝对安全**：以稳定 `uid` 幂等合并会话，所有自动写入均限定在 `<!-- obb:auto:start/end -->` 标记区内；你补充的批注、标题改名和自定义 YAML 字段在重跑同步后 100% 保留。
-4. **越用越准的记忆召回**：内置零依赖**中英混合 BM25 检索**，默认只召回已确认的活跃知识；旧决策被 `--supersedes` 修订后自动降权，新会话优先命中最新结论并可一键溯源。
+上周你和 Claude Code 说好，周报每周五交。这周在 Codex 里讨论要不要提前一天。新开一个窗口问「周报周几交？」，两段聊天都搜得到。**哪一句只是提议，哪一句已经生效？**
 
----
+手抄一遍结论，容易漏掉出处。把聊天全文都塞给下一次会话，旧约定和新提议又混在了一起。
 
-## 30 秒快速上手
+`obb` 给这三样东西各留了一个地方。**会话档案**留原话，**知识候选**等你复核，**稳定记忆**存确认过的决定。下次可以只查已确认的笔记，想知道为什么改，再从结果点回那天的会话。
 
-只需本机有 **Python 3.10+**，无需安装任何第三方依赖包：
+只想用 Obsidian 整理自己的笔记，也可以从[建一个新库](#跑起来)开始，直接用首页、日记和看板。
+
+## 它是怎么工作的
+
+<p align="center">
+  <img src="docs/assets/architecture.png" alt="会话经 ingest 归档、distill 提炼、人工复核后用 promote 写入知识库，再用 recall 检索。已有笔记可以直接参与检索。" width="100%">
+</p>
+
+| 你要做的事 | 命令 | 库里发生了什么 |
+| --- | --- | --- |
+| 留下这次讨论 | `ingest` | 遮蔽可识别的凭据，保存会话，在当天日记加回链。同一会话按 UID 合并，保留受管标记外的手写批注。 |
+| 挑出值得记的内容 | `distill` | 离线按中英文关键词提取决定、偏好和教训，也可用 `--from-json` 导入智能体整理的候选。 |
+| 确认哪些可以沿用 | `promote` | 你在看板复核摘要后，将它写成常青笔记、稳定记忆或项目笔记。带上 `--supersedes <旧笔记 UID>` 就能替换旧结论。 |
+| 带到下次对话 | `recall` | 本地用 BM25 检索中英文笔记，返回相关片段和可用的来源链接。加 `--json` 方便脚本或智能体读取。 |
+
+**检索范围由你选。** 默认查询项目、领域、资源和稳定记忆里的活跃笔记，包括未标状态的普通笔记。草稿、候选、会话和已被替代的结论默认不参与。
+
+- 问「现在按哪条执行」，加 `--canonical-only`，只看标有 `canonical: true` 的活跃笔记。
+- 问「当时聊过什么」，加 `--include-sessions`，把会话档案也搜一遍。
+- 问「之前怎么定的」，加 `--include-all`，连同候选、归档和旧版本一起查。
+
+后两种扩展范围的选项都不能和 `--canonical-only` 同用。
+
+## 实测效果
+
+拿两份合成会话跑一遍 CLI。第一次确认周五交，第二次提出改到周四。**第二份会话已经导入、候选已经生成时，查到的仍是周五。** 复核并指定要替代的旧笔记后，同一条查询只返回周四。
+
+<p align="center">
+  <img src="docs/assets/revision.png" alt="周报周几交？12 月 1 日确认周五，12 月 8 日复核前仍为周五，确认修订后只返回周四，来源为周报调整。" width="100%">
+</p>
+
+<p align="center">
+  <a href="samples/memory_demo/first.json">第一次会话</a> ·
+  <a href="samples/memory_demo/revised.json">第二次会话</a> ·
+  <a href="samples/memory_demo/run.py">复现实验</a> ·
+  <a href="samples/memory_demo/output.txt">查看运行记录</a>
+</p>
+
+在仓库根目录运行下面这条命令。脚本会在临时目录建库，模拟两次确认，并检查新结论、来源和旧版状态。结束后自动清理临时库。
+
+```bash
+python samples/memory_demo/run.py
+```
+
+<details>
+<summary>展开看第二次会话的运行摘录</summary>
+
+```text
+2026-12-08  周报调整
+created 06_会话与记忆/01_会话档案/周报调整.md
+created 06_会话与记忆/02_知识候选/决定：周报改为每周四提交。.md
+复核前 决定：周报每周五提交。
+promoted 06_会话与记忆/03_稳定记忆/决定：周报改为每周四提交。.md
+复核后 决定：周报改为每周四提交。
+来源 [[06_会话与记忆/01_会话档案/周报调整]]
+旧版 superseded 决定：周报每周五提交。
+
+0 错误 · 0 警告 · 0 提示
+```
+
+旧笔记仍留在库里。`supersedes` 和 `superseded_by` 记录前后两版的关系，`source_session` 指向结论来自哪次会话。
+
+</details>
+
+## 攒下来的东西长什么样
+
+打开 `00_首页.md`，从今日笔记开始写。随手记先放收件箱，想复用的结论去「知识候选待复核」看板确认。笔记是本地 Markdown，看板是 Obsidian 原生 `.base` 文件。
+
+```text
+my-vault/
+├── 00_首页.md
+├── 00_收件箱/          随手记、剪藏和待分拣的资料
+├── 01_项目/            有完成条件的事
+├── 02_领域/            长期负责的事
+├── 03_资源/            参考资料、读书笔记和常青笔记
+├── 04_归档/            已结束的项目和历史资料
+├── 05_日志/            每天的记录和会话回链
+├── 06_会话与记忆/
+│   ├── 01_会话档案/    周报约定.md、周报调整.md
+│   ├── 02_知识候选/    摘要和复核备注
+│   └── 03_稳定记忆/    确认过的决定及其修订记录
+├── 90_模板/            9 套核心模板、Templater 变体和分类字典
+├── 95_看板/            收件箱待分拣、活跃项目、知识候选待复核、
+│                       知识库总览、智能体会话记录
+├── 99_附件/
+└── .obb.json           目录映射和模板设置
+```
+
+已有一套自己喜欢的目录名，可以用 [`.obb.json` 映射目录](docs/ARCHITECTURE.md#目录映射)。改映射前先备份，已有文件、链接和自定义看板需要自行迁移。
+
+## 跑起来
+
+准备 **Python 3.10+** 和 Git。在仓库根目录用 `python -m obb` 就能运行，核心功能只用标准库。查看看板需要支持 Bases 的 Obsidian，默认模板无需社区插件。
 
 ```bash
 git clone https://github.com/LameGz/Obsidian-Base-Builder.git
 cd Obsidian-Base-Builder
-
-# 1. 创建带演示数据的知识库（立刻看到看板效果）
 python -m obb init ./my-vault --with-demo
-
-# 2. 只读健康巡检（验证目录、链接、分类、插件与脱敏状态）
-python -m obb doctor ./my-vault
-
-# 3. 体验内置中英文知识召回
-python -m obb recall ./my-vault "学习 资料"
+python -m obb doctor ./my-vault --strict
+python -m obb recall ./my-vault "资料" --canonical-only --json
 ```
 
-用 **Obsidian**（支持原生 Bases 的版本）以「打开本地仓库」方式打开 `./my-vault`，进入 **`00_首页.md`**，即可直接看到三大日常入口：**今日日志**、**待处理收件箱与候选**、**活跃项目与知识看板**。
+巡检会提示有一条示例候选等待复核，严格检查仍会通过。最后一条命令应命中 `03_资源/示例常青笔记.md`，UID 为 `demo:evergreen`。
 
-> **其他运行方式**：
-> - **快捷脚本**：Windows 下直接运行 `.\scripts\obb.ps1 init ./my-vault --with-demo`；macOS/Linux 运行 `sh scripts/obb.sh init ./my-vault --with-demo`。
-> - **安装为全局命令 `obb`**：`python -m pip install .`（或离线打包 `python -m pip wheel --no-deps . -w dist` 后安装）。
-> - **接入已有知识库**：使用严格非破坏性的 `python -m obb upgrade ./existing-vault`，仅补齐缺失文件，绝不覆盖现有笔记。
+在 Obsidian 里选择「打开本地仓库」，打开 `my-vault` 文件夹，再进入 `00_首页.md`。要建空白库，初始化时去掉 `--with-demo`。
 
----
+<details>
+<summary>手动把第一份会话写进刚建好的库</summary>
 
-## 知识库目录体系（PARA + Bases + AI 记忆分层）
-
-数字前缀控制侧边栏自然顺序，把「行动」「知识」「时间轴」与「AI 原始会话」清晰隔离：
-
-```text
-my-vault/
-├── 00_首页.md                    ← 总控台：今日入口 + 内嵌 4 张实时 Bases 看板
-├── 00_收件箱/                    ← 零阻力临时捕获（随手记、网页剪藏、待分拣素材）
-├── 01_项目/                      ← Projects：有明确完成定义与截止日期的行动
-├── 02_领域/                      ← Areas：长期职责与学科 + 领域 MOC 索引页
-├── 03_资源/                      ← Resources：读书笔记、参考资料、Evergreen 常青知识
-├── 04_归档/                      ← Archives：已结束项目与非活跃内容
-├── 05_日志/                      ← Daily Notes：时间轴 + 当日智能体会话自动回链
-├── 06_会话与记忆/                ← AI 智能体记忆闭环隔离区
-│   ├── 01_会话档案/              ← 去敏会话存档（按 host + session_id 幂等合并）
-│   ├── 02_知识候选/              ← 从会话提炼的待复核候选（决策 / 教训 / 偏好）
-│   └── 03_稳定记忆/              ← 人工确认的跨会话长期记忆与偏好（canonical: true）
-├── 90_模板/                      ← 9 套零插件核心模板 + templater/ 变体 + 分类字典
-│   ├── _taxonomy.json            ← 机器可读分类单一事实来源（领域 / 子领域 / 内容类型）
-│   └── _taxonomy.md              ← 由 `obb taxonomy-sync` 自动生成的人类阅读版
-├── 95_看板/                      ← 5 张原生 Obsidian Bases (`.base`) 可视化视图
-│   ├── 收件箱待分拣.base
-│   ├── 活跃项目.base
-│   ├── 知识候选待复核.base
-│   ├── 知识库总览.base
-│   └── 智能体会话记录.base
-├── 99_附件/                      ← 图片与文件附件
-└── .obb.json                     ← 目录角色映射（已有自定义目录结构也可直接适配）
-```
-
-> **已有自定义目录命名？** 在库根目录放置 `.obb.json` 修改 `folders` 映射即可，建库、升级、看板过滤器、归档和巡检会自动按你的目录路径生效（详见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)）。
-
----
-
-## 智能体会话自动存取：四步记忆闭环
-
-`obb` 把「原始对话」和「正式知识」严格解耦，通过 **捕获 → 蒸馏 → 复核晋升 → 召回** 让 AI 真正记住你的经验，而不是把 Vault 变成聊天垃圾场：
-
-```mermaid
-flowchart LR
-    A[多宿主会话<br/>Claude / Codex / SpecStory / JSON] -->|obb ingest<br/>脱敏 + 幂等合并| B[06_会话与记忆/01_会话档案]
-    B -->|自动挂载反链| C[05_日志/YYYY-MM-DD.md]
-    B -->|obb distill<br/>离线或 AI 结构化提炼| D[06_会话与记忆/02_知识候选]
-    D -->|Bases 看板人工复核| E{确认有复用价值?}
-    E -->|obb promote<br/>支持 --supersedes| F[03_资源 常青笔记<br/>06/03 稳定记忆<br/>01_项目]
-    F -->|obb recall<br/>中英混合 BM25| G[下一次智能体会话<br/>精准召回新版 + 溯源]
-    F -. source_session 溯源 .-> B
-```
-
-### 完整走通一遍闭环
+先预览，再导入。`--source` 是导出文件或目录，`--session` 是库内会话笔记的相对路径。
 
 ```bash
-# 1. 先演练再归档（支持 Claude Code / Codex JSONL、SpecStory Markdown、通用 JSON/MD）
-obb ingest ./my-vault --source ./session-exports --dry-run
-obb ingest ./my-vault --source ./session-exports
-
-# 2. 提炼待复核知识候选（可离线扫描，也可用 --from-json 接收智能体生成的结构化候选）
-obb distill ./my-vault
-
-# 3. 在 Obsidian 打开 95_看板/知识候选待复核.base 审核后，一键晋升为正式知识
-obb promote ./my-vault "06_会话与记忆/02_知识候选/<候选文件>.md" --to evergreen --domain cs --subdomain ai
-
-# 4. 以后推翻/修订旧结论时，带上 --supersedes 自动标记旧版为 superseded 并建立修订链
-obb promote ./my-vault "06_会话与记忆/02_知识候选/<新候选>.md" --to memory --supersedes "<旧笔记uid>"
-
-# 5. 新会话开场召回已确认知识（默认排除原始噪声会话与旧版；需要查原文时加 --include-sessions / --include-all）
-obb recall ./my-vault "某项架构决策或踩坑" --json
+python -m obb ingest ./my-vault --source ./samples/memory_demo/first.json --dry-run
+python -m obb ingest ./my-vault --source ./samples/memory_demo/first.json
+python -m obb distill ./my-vault --session "06_会话与记忆/01_会话档案/周报约定.md"
 ```
 
-### 安全与共编保障
-- **落盘前自动脱敏**：内置识别并遮蔽 PEM 私钥、`sk-*`、`ghp_*` / `github_pat_*`、`Bearer *`、`AIza*`、`AKIA/ASIA*` 及常见 `password/token/secret/api_key` 键值，在 frontmatter 记录 `redacted_count`。
-- **并发写锁与原子替换**：内置 `.obb-cache/write.lock` 协调后台 Hook 并发归档，避免文件写坏。
-- **幂等不重复**：以 `uid: session:<host>:<id>` 定位已有档案；即使你手动重命名了归档文件，重导依然更新原文件且保留你的手写段落。
-
----
-
-## 多宿主与开源轮子一键集成
-
-运行一条命令即可导出全部主流 AI 客户端与知识库生态的集成配置：
+从 `95_看板/知识候选待复核.base` 点开周报候选笔记，核对摘要。把自己的评语写在摘要标记区外，确认后再执行下面两条命令。
 
 ```bash
-obb integrate ./my-vault --target all
+python -m obb promote ./my-vault "06_会话与记忆/02_知识候选/决定：周报每周五提交。.md" --to memory
+python -m obb recall ./my-vault "周报周几交" --canonical-only
 ```
 
-默认导出到 `90_模板/integrations/`（可用 `--out` 指定目录）：
+如果要改约定，导入 [revised.json](samples/memory_demo/revised.json) 并提炼新候选。复核后，对新候选执行 `promote` 时加上 `--supersedes` 和旧笔记的 UID。这个 UID 就是首次 `promote` 输出末尾括号里的 `memory:…`，也可以在 `recall` 命令后加 `--json` 查看 `uid` 字段。完整调用见 [run.py](samples/memory_demo/run.py)。
 
-| 目标 (`--target`) | 导出内容 | 用途说明 |
-| :--- | :--- | :--- |
-| `claude` | `CLAUDE.md`、`claude-hooks.json`、`obb_ingest_hook.py`、`SKILL.md` | 开场召回路由 + `Stop`/`SessionStart` 后台自动归档 Hook |
-| `codex` | `AGENTS.md`、`codex-hooks.json`、`obb_ingest_hook.py`、`SKILL.md` | `Stop`/`SessionEnd` 后台归档 + 多段 rollout 按线程合并 |
-| `cursor` | `.cursor/rules/obsidian-pkm-memory.mdc`、`SKILL.md` | Cursor 项目规则 + 配合 SpecStory 自动归档 |
-| `opencode` | `AGENTS.md`、`opencode.json`、`SKILL.md` | OpenCode 指令接入与便携记忆 Skill |
-| `web-clipper` | `obsidian-web-clipper.json` | 与 `_taxonomy.json` 同步的 Obsidian Web Clipper 剪藏模板 |
-| `qmd` | `mcp-qmd.json` | 可选本地混合/语义检索 MCP 配置（[tobi/qmd](https://github.com/tobi/qmd)） |
-| `basic-memory` | `mcp-basic-memory.json` | 可选跨客户端 Markdown 记忆 MCP 配置（[Basic Memory](https://github.com/basicmachines-co/basic-memory)） |
+</details>
 
-详细接线步骤与 Hook 环境变量说明见 [docs/AGENT_INTEGRATION.md](docs/AGENT_INTEGRATION.md)。
+<details>
+<summary>升级已有库，或从 2.0.0 迁移到 2.0.1</summary>
 
----
+先备份知识库和宿主配置，在副本上检查目录映射与分类字典。若自定义 `_taxonomy.json` 丢失，请先从备份找回。
 
-## 全部 CLI 命令速查
+```bash
+python -m obb doctor ./vault-copy --json
+python -m obb upgrade ./vault-copy
+python -m obb doctor ./vault-copy --strict
+```
 
-| 命令 | 说明 | 常用选项 |
-| :--- | :--- | :--- |
-| `obb init <vault>` | 初始化完整知识库与配置 | `--with-demo`、`--template-engine core\|templater`、`--install-plugins`、`--force` |
-| `obb upgrade <vault>` | 非破坏性补齐缺失目录、模板、看板与配置 | — |
-| `obb taxonomy-sync <vault>` | 从 `_taxonomy.json` 重新生成 `_taxonomy.md` | — |
-| `obb doctor <vault>` | 只读健康审计（断链、重复 UID、分类、凭据、插件 ID、收件箱积压、孤立页） | `--json`、`--strict`、`--stale-days 14` |
-| `obb ingest <vault>` | 脱敏归档智能体会话并更新当日日志回链 | `--source <path>`、`--host auto\|claude\|codex\|cursor\|opencode\|specstory\|generic`、`--dry-run` |
-| `obb distill <vault>` | 从会话档案提炼或导入待复核知识候选 | `--session <path>` 或 `--from-json <file>` |
-| `obb promote <vault> <file>` | 将审核通过的候选晋升为正式知识/稳定记忆/项目 | `--to evergreen\|memory\|project`、`--domain`、`--subdomain`、`--supersedes <uid>` |
-| `obb recall <vault> <query>` | 中英混合 BM25 检索活跃规范知识 | `--top 5`、`--domain`、`--include-sessions`、`--include-all`、`--json` |
-| `obb integrate <vault>` | 导出多宿主指令、Hook、Skill、剪藏与 MCP 配置 | `--target <name\|all>`、`--out <dir>` |
+`upgrade` 只补齐缺少的文件，原有首页、模板、看板和设置会保留。**已接入 Hook 的用户需要重新导出，核对后替换宿主里的脚本。** 旧版会话 ID、候选和历史笔记的处理见[迁移指南](docs/MIGRATION_GUIDE.md)。
 
----
+</details>
 
-## 可选社区插件、Git 备份与常见踩坑
+<details>
+<summary>安装命令行工具、选择模板或启用社区插件</summary>
 
-### 1. 社区插件（完全按需，不装也能跑）
-如需增强体验，初始化时加 `--install-plugins` 会自动从 GitHub Releases 下载并配置以下 5 个插件：
+- 在仓库根目录执行 `python -m pip install .` 后，可以直接使用 `obb`。也可用 Windows 的 `.\scripts\obb.ps1` 或 macOS / Linux 的 `sh scripts/obb.sh`。
+- 默认日记使用核心模板 `{{date:YYYY-MM-DD}}`。选择 `init --template-engine templater` 时，需启用 Templater 并配置新文件触发。
+- 显式使用 `init --install-plugins` 会联网从 GitHub 下载 Templater、Dataview、Calendar Beta、Tasks 和 Obsidian Git。请核对插件来源和权限。旧版 Calendar 的目录与 ID 问题见[迁移说明](docs/MIGRATION_GUIDE.md#校准-calendar-插件-id)。
 
-| 插件 | 目录与启用 ID | 用途 |
-| :--- | :--- | :--- |
-| **Templater** | `templater-obsidian` | 动态脚本模板（配套模板在 `90_模板/templater/`） |
-| **Dataview** | `dataview` | 复杂内联字段与 JS 查询（基础视图已由原生 Bases 覆盖） |
-| **Calendar Beta** | `calendar-beta` | 侧边栏日历点击直达 Daily Note（安装官方 `2.0.0-beta.2`） |
-| **Tasks** | `obsidian-tasks-plugin` | 跨 Vault 聚合 `#task` 待办事项 |
-| **Obsidian Git** | `obsidian-git` | 定时自动提交与同步到 Git 仓库（`Vinzent03/obsidian-git`） |
+</details>
 
-### 2. Git 备份与隐私建议
-初始化已自动生成 `.gitignore`（忽略 `.obsidian/workspace*`、`.obsidian/cache/`、`.trash/`、`.obb-cache/` 等易冲突文件）。在 Vault 内执行 `git init` 并绑定私有仓库前，请先用 `git status --short` 核对纳入备份的范围——**凭据脱敏只遮蔽可识别的密钥模式，原始会话档案仍可能包含个人或业务上下文**，请自主决定是否纳入远端同步。
+## 接入你用的工具
 
-### 3. 常见避坑（也是从 v1 教程沉淀的经验）
-- **Daily Note 出现原始 `<% tp.date.now(...) %>`？** 默认核心模板已改用零插件的 `{{date:YYYY-MM-DD}}` 彻底规避此问题；若你选择了 `--template-engine templater`，请在 Obsidian 启用 Templater 插件及「新文件触发」。
-- **Calendar 插件装完启不动？** v1 教程里曾出现下载目录 `calendar` 与清单 `calendar-beta` 不一致的问题；v2.0 已统一为 `calendar-beta`，并可通过 `obb doctor` 自动检测旧库中的 ID 错配。
-- **从 v1 教程或已有 Vault 升级？** 请先在副本上跑 `obb doctor` 与 `obb upgrade`，完整步骤见 [docs/MIGRATION_GUIDE.md](docs/MIGRATION_GUIDE.md)。
+```bash
+python -m obb integrate ./my-vault --target all
+```
 
----
+配置默认写入 `90_模板/integrations/`。也可以用 `--target codex` 等选项只导出需要的文件。按[接入指南](docs/AGENT_INTEGRATION.md)把它们合并进宿主配置后才会生效。
 
-## 文档与开发测试
+| `--target` | 导出内容 | 怎么用 |
+| --- | --- | --- |
+| `claude`、`codex` | 项目指令、Hook 配置、归档脚本和 Skill | 设置 `OBB_VAULT` 为知识库绝对路径，配置后台归档 |
+| `cursor`、`opencode` | Cursor 规则或 OpenCode 指令、配置和 Skill | 按项目规则查笔记，用 SpecStory Markdown 或通用 JSON 导入会话 |
+| `web-clipper` | Obsidian Web Clipper 模板 | 把网页和分类信息送到收件箱 |
+| `qmd`、`basic-memory` | 各自的 MCP 配置 | 按需接入已安装的本地检索或记忆服务 |
 
-- [架构与文件约定](docs/ARCHITECTURE.md) — `.obb.json` 映射、标记区更新协议、修订链与 BM25 评分规则
-- [智能体与剪藏集成](docs/AGENT_INTEGRATION.md) — Claude Code / Codex / Cursor / OpenCode / Web Clipper / qmd / Basic Memory 接入细节
-- [从 v1 平滑迁移指南](docs/MIGRATION_GUIDE.md) — 已有知识库升级、模板切换与 Calendar ID 校准
+**导出前后请留意三件事。**
 
-运行全部自动化测试（含端到端记忆闭环、并发写锁、脱敏与修订链验收）：
+- 已有文件内容不同会跳过。用 `--out ./new-config` 导出到新目录对比，确认可以替换所选配置和共享 Skill 时再加 `--overwrite`。
+- 后台归档进度写在 `.obb-cache/hooks/`。先核对归档结果，再处理原始导出。尽量避免在导入时用别的编辑器同时保存同一篇笔记。
+- 自动脱敏只能识别部分凭据。会话、附件和笔记仍可能包含私人或业务信息。将 Vault 同步到 Git 前，请检查 `.gitignore` 和 `git status --short`，确认备份范围。
+
+## 文档
+
+| 想了解什么 | 从这里看 |
+| --- | --- |
+| 自定义目录、会话合并、修订中断恢复、检索排序 | [架构与文件约定](docs/ARCHITECTURE.md) |
+| 配置 Hook、导入 JSON、接入剪藏与 MCP | [智能体与剪藏集成](docs/AGENT_INTEGRATION.md) |
+| 从 v1 或 2.0.0 升级已有知识库 | [升级与迁移](docs/MIGRATION_GUIDE.md) |
+| 复核前后分别能查到什么 | [会话样例和运行记录](samples/memory_demo/) |
+| 修改首页插图 | [横幅 SVG](docs/assets/banner.svg) · [架构图 SVG](docs/assets/architecture.svg) · [修订示例 SVG](docs/assets/revision.svg) |
+
+<details>
+<summary>全部 9 个命令速查</summary>
+
+以下省略 `python -m obb` 前缀。运行 `python -m obb <命令> --help` 查看完整参数。
+
+| 命令 | 用途 | 常用选项 |
+| --- | --- | --- |
+| `init <vault>` | 建库 | `--with-demo`、`--template-engine`、`--install-plugins`、`--force` |
+| `upgrade <vault>` | 补齐缺失文件 | — |
+| `taxonomy-sync <vault>` | 从 `_taxonomy.json` 重新生成 `_taxonomy.md` | — |
+| `doctor <vault>` | 只读巡检断链、重复 UID、分类、凭据、插件与归档状态 | `--json`、`--strict`、`--stale-days 14` |
+| `ingest <vault>` | 归档导出文件或目录 | `--source <path>`、`--host`、`--dry-run` |
+| `distill <vault>` | 提炼或导入候选 | `--session <path>` 或 `--from-json <file>` |
+| `promote <vault> <候选文件>` | 复核后写入正式笔记 | `--to evergreen\|memory\|project`、`--domain`、`--subdomain`、`--supersedes <uid>` |
+| `recall <vault> <查询词>` | 检索本地笔记 | `--top 5`、`--domain`、`--canonical-only`、`--include-sessions`、`--include-all`、`--json` |
+| `integrate <vault>` | 导出集成文件 | `--target`、`--out`、`--overwrite` |
+
+</details>
+
+<details>
+<summary>开发与测试</summary>
 
 ```bash
 python -m unittest discover -s tests -v
-python -m pytest -v
+python samples/memory_demo/run.py
 ```
+
+[测试目录](tests/)覆盖会话合并、共编保护、脱敏、修订恢复、检索和 Hook 等场景。安装了 pytest 也可以用 `python -m pytest -v`。本地已备好构建工具时，运行 `python -m pip wheel --no-index --no-build-isolation --no-deps . -w dist` 离线打包。
+
+</details>

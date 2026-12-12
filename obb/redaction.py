@@ -5,14 +5,15 @@ import re
 MASK = "[REDACTED]"
 _PATTERNS = (
     re.compile(r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z0-9 ]*PRIVATE KEY-----|\Z)"),
-    re.compile(r"(?<![\w-])sk-[A-Za-z0-9_-]{12,}"),
-    re.compile(r"(?<![\w-])(?:gh[pousr]_|github_pat_)[A-Za-z0-9_]{12,}"),
-    re.compile(r"(?i)(?P<scheme>\bbearer[ \t]+)[A-Za-z0-9._~+/=-]{8,}"),
-    re.compile(r"(?<!\w)AIza[A-Za-z0-9_-]{35}(?![\w-])"),
-    re.compile(r"(?<!\w)(?:AKIA|ASIA)[A-Z0-9]{16}(?!\w)"),
+    # Token alphabets are ASCII. Adjacent Han characters belong to the prose.
+    re.compile(r"(?a)(?<![\w-])sk-[A-Za-z0-9_-]{12,}"),
+    re.compile(r"(?a)(?<![\w-])(?:gh[pousr]_|github_pat_)[A-Za-z0-9_]{12,}"),
+    re.compile(r"(?ai)(?P<scheme>\bbearer[ \t]+)[A-Za-z0-9._~+/=-]{8,}"),
+    re.compile(r"(?a)(?<!\w)AIza[A-Za-z0-9_-]{35}(?![\w-])"),
+    re.compile(r"(?a)(?<!\w)(?:AKIA|ASIA)[A-Z0-9]{16}(?!\w)"),
     re.compile(
         r"""(?ix)
-        (?P<label>\b(?:[\w-]*[_-])?(?:password|passwd|token|secret|api[_-]?key|access[_-]?key)\b
+        (?P<label>(?a:\b(?:[\w-]*[_-])?(?:password|passwd|token|secret|api[_-]?key|access[_-]?key)\b)
         ["']?[ \t]*[:=][ \t]*)
         (?P<value>\[REDACTED\]|"(?:\\.|[^"\r\n\\])*"|'(?:\\.|[^'\r\n\\])*'|[^\s,;\])}]+)
         """

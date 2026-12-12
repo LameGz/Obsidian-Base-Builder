@@ -1,0 +1,10 @@
+{
+  "host": "generic",
+  "session_id": "weekly-report-first",
+  "title": "周报约定",
+  "date": "2026-12-01",
+  "messages": [
+    {"role": "user", "content": "周报周几交？"},
+    {"role": "assistant", "content": "决定：周报每周五提交。"}
+  ]
+}

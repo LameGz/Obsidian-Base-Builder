@@ -12,7 +12,8 @@ from .redaction import redact
 _HAN = "\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\U00020000-\U000323af"
 _WORDS = re.compile(f"[{_HAN}]+|[a-z0-9]+(?:[-_][a-z0-9]+)*")
 _ACTIVE = ("projects", "areas", "resources", "memory")
-_INACTIVE = {"inactive", "archived", "superseded", "retired", "done", "completed", "closed", "cancelled"}
+_INACTIVE = {"inactive", "archived", "superseded", "retired", "done", "completed", "closed",
+             "cancelled", "canceled", "draft", "pending", "rejected", "in-review", "in_review"}
 
 
 def tokens(text):
@@ -34,7 +35,6 @@ def _excerpt(body, query, fallback):
         line = line.strip().lstrip("#> ").strip()
         if not line or line.startswith("<!--"):
             continue
-        line = redact(line)[0]
         if len(line) <= 190:
             candidates.append((len(query.intersection(tokens(line))), line))
             continue
@@ -46,7 +46,42 @@ def _excerpt(body, query, fallback):
     return max(candidates, key=lambda item: item[0])[1] if candidates else fallback
 
 
-def recall(vault, query, *, top=5, include_sessions=False, include_all=False, domain=None):
+def _display(value):
+    return redact(str(value))[0] if value is not None else None
+
+
+def _session_uid(path):
+    # Resolving a backlink should not read the full text of every transcript.
+    with path.open(encoding="utf-8-sig") as stream:
+        header = [stream.readline()]
+        if header[0].rstrip() != "---":
+            return None
+        for line in stream:
+            header.append(line)
+            if line.rstrip() in ("---", "..."):
+                return Note("".join(header)).properties.get("uid")
+    return None
+
+
+def _refresh_links(vault, rows):
+    """Resolve the top results by UID without trusting stale or ambiguous paths."""
+    wanted = {row["source_session_uid"] for row in rows if row["source_session_uid"]}
+    if not wanted:
+        return
+    links = {}
+    for path in vault.notes(vault.folder("sessions")):
+        uid = _session_uid(path)
+        if isinstance(uid, str) and uid in wanted:
+            links[uid] = None if uid in links else _display(vault.link(path))
+    for row in rows:
+        if row["source_session_uid"]:
+            row["source_session"] = links.get(row["source_session_uid"])
+
+
+def recall(vault, query, *, top=5, include_sessions=False, include_all=False, domain=None,
+           canonical_only=False):
+    if canonical_only and (include_sessions or include_all):
+        raise ValueError("canonical_only 不能与 include_sessions 或 include_all 同用")
     terms = set(tokens(query))
     if not terms:
         return []
@@ -55,8 +90,10 @@ def recall(vault, query, *, top=5, include_sessions=False, include_all=False, do
     archive = vault.folder("archive")
     excluded = [vault.folder(role) for role in ("templates", "boards")]
     candidates = []
+    replaced = set()
     frequencies = Counter()
     total_length = 0
+    size = 0
     for path in vault.notes():
         if path == vault.root / HOME or any(path.is_relative_to(folder) for folder in excluded):
             continue
@@ -65,48 +102,70 @@ def recall(vault, query, *, top=5, include_sessions=False, include_all=False, do
             continue
         note = Note(read_text(path))
         props = note.properties
-        status = str(props.get("status") or "")
-        if not include_all and status.casefold() in _INACTIVE:
+        status = str(props.get("status") or "").strip().casefold()
+        if canonical_only and props.get("canonical") is not True:
             continue
+        if not include_all:
+            kind = str(props.get("type") or "").strip().casefold()
+            review = str(props.get("review_status") or "").strip().casefold()
+            if (status in _INACTIVE or review in _INACTIVE or kind == "memory_candidate"
+                    or (kind == "agent_session" and (not include_sessions or canonical_only))):
+                continue
+            # A writer can commit between reads of two separate notes. If we
+            # saw its published successor, never return an earlier snapshot too.
+            previous = props.get("supersedes")
+            if props.get("canonical") is True and isinstance(previous, str) and previous:
+                replaced.add(previous)
         if domain and domain != props.get("domain"):
             continue
-        title = str(props.get("title") or path.stem)
+        title = _display(props.get("title") or path.stem)
         tags = props.get("tags") or ""
         if isinstance(tags, list):
-            tags = " ".join(map(str, tags))
-        field_tokens = set(tokens(f"{title} {tags} {props.get('domain') or ''} {props.get('subdomain') or ''}"))
-        counts = Counter(tokens(f"{title} {tags} {props.get('domain') or ''}\n{note.body}"))
+            tags = " ".join(_display(tag) or "" for tag in tags)
+        fields = [title, _display(tags), _display(props.get("domain")), _display(props.get("subdomain"))]
+        field_counts = Counter(tokens(" ".join(field for field in fields if field)))
+        # Secrets can span lines. Mask the entire document before either
+        # indexing it or choosing a line to return as an excerpt.
+        body = redact(note.body)[0]
+        counts = Counter(tokens(body))
+        counts.update(field_counts)
         matches = terms.intersection(counts)
         length = sum(counts.values())
+        size += 1
         total_length += length
         frequencies.update(matches)
-        candidates.append((path, note, title, status, field_tokens, counts, length, matches))
+        if matches:
+            hits = {term: counts[term] for term in matches}
+            candidates.append((path, props, title, body, status, len(matches.intersection(field_counts)),
+                               hits, length))
     if not candidates or total_length == 0:
         return []
-    size = len(candidates)
     average = total_length / size
     inverse = {term: math.log1p((size - count + 0.5) / (count + 0.5))
                for term, count in frequencies.items()}
     results = []
-    for path, note, title, status, field_tokens, counts, length, matches in candidates:
-        if not matches:
+    for path, props, title, body, status, field_hits, counts, length in candidates:
+        if isinstance(props.get("uid"), str) and props["uid"] in replaced:
             continue
-        props = note.properties
         penalty = 1.5 * (0.25 + 0.75 * length / average)
         score = sum(inverse[term] * counts[term] * 2.5 / (counts[term] + penalty)
-                    for term in sorted(matches))
-        score *= 1 + 0.35 * len(matches & field_tokens) / len(terms)
+                    for term in sorted(counts))
+        score *= 1 + 0.35 * field_hits / len(terms)
         canonical = props.get("canonical") is True
         if canonical:
             score *= 1.35
-        if status.casefold() == "superseded":
+        if status == "superseded":
             score *= 0.25
         if path.is_relative_to(archive):
             score *= 0.4
         results.append({
-            "title": redact(title)[0], "path": vault.relative(path), "wikilink": vault.link(path),
-            "uid": props.get("uid"), "status": props.get("status"), "canonical": canonical,
-            "source_session": props.get("source_session"), "score": round(score, 6),
-            "excerpt": _excerpt(note.body, terms, redact(title)[0]),
+            "title": title, "path": _display(vault.relative(path)), "wikilink": _display(vault.link(path)),
+            "uid": _display(props.get("uid")), "status": _display(props.get("status")), "canonical": canonical,
+            "source_session": _display(props.get("source_session")), "score": round(score, 6),
+            "source_session_uid": _display(props.get("source_session_uid")), "_body": body,
         })
-    return sorted(results, key=lambda item: (-item["score"], item["path"]))[:top]
+    rows = sorted(results, key=lambda item: (-item["score"], item["path"]))[:top]
+    for row in rows:
+        row["excerpt"] = _excerpt(row.pop("_body"), terms, row["title"])
+    _refresh_links(vault, rows)
+    return rows

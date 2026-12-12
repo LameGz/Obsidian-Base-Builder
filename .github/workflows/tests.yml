@@ -1,0 +1,46 @@
+name: Python tests
+
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        python: ["3.10", "3.12", "3.14"]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Test source
+        run: python -m unittest discover -s tests -v
+      - name: Check the README example
+        run: python samples/memory_demo/run.py
+      - name: Build and install wheel
+        shell: python
+        run: |
+          import subprocess, sys
+          pip = [sys.executable, "-m", "pip"]
+          subprocess.run(pip + ["wheel", "--no-deps", ".", "-w", "dist"], check=True)
+          subprocess.run(pip + ["install", "--no-index", "--find-links", "dist", "obsidian-base-builder"], check=True)
+      - name: Test installed package outside checkout
+        working-directory: ${{ runner.temp }}
+        shell: python
+        run: |
+          import json, subprocess
+          def obb(*args):
+              return subprocess.check_output(["obb", *args], encoding="utf-8")
+          print(obb("--version"))
+          obb("init", "demo", "--with-demo")
+          obb("doctor", "demo", "--strict")
+          obb("integrate", "demo", "--target", "all")
+          results = json.loads(obb("recall", "demo", "资料", "--canonical-only", "--json"))
+          assert [row["uid"] for row in results] == ["demo:evergreen"], results

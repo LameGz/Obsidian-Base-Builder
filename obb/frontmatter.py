@@ -2,6 +2,7 @@
 
 import json
 import re
+from io import StringIO
 
 _OPENING = re.compile(r"^\ufeff?---[ \t]*\r?\n")
 _CLOSING = re.compile(r"^(?:---|\.\.\.)[ \t]*(?:\r?\n|\Z)", re.M)
@@ -12,7 +13,7 @@ _INLINE = re.compile(r"`+")
 _FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
 
 
-def _uncomment(value):
+def _split_comment(value):
     quote = None
     escaped = False
     for index, char in enumerate(value):
@@ -25,8 +26,13 @@ def _uncomment(value):
         elif quote is None and char in "\"'" and (index == 0 or value[index - 1] in " [,"):
             quote = char
         elif quote is None and char == "#" and (index == 0 or value[index - 1].isspace()):
-            return value[:index].strip()
-    return value.strip()
+            before = value[:index].rstrip()
+            return before.strip(), value[len(before):] if before else " " + value[index:]
+    return value.strip(), ""
+
+
+def _uncomment(value):
+    return _split_comment(value)[0]
 
 
 def _flow_values(value):
@@ -82,6 +88,7 @@ class Note:
         self.body = text
         self.properties = {}
         self.fields = {}
+        self.comments = {}
         if not opening:
             return
         closing = _CLOSING.search(text, opening.end())
@@ -92,7 +99,7 @@ class Note:
         self.body = text[closing.end():]
         fields = []
         offset = 0
-        for line in self.header.splitlines(keepends=True):
+        for line in StringIO(self.header, newline=""):
             match = _KEY.match(line.rstrip("\r\n"))
             if match:
                 key = str(_scalar(match["key"].strip())) if match["key"][0] in "\"'" else match["key"].strip()
@@ -103,7 +110,7 @@ class Note:
             end = line_end
             entries = []
             block = []
-            for line in self.header[line_end:limit].splitlines(keepends=True):
+            for line in StringIO(self.header[line_end:limit], newline=""):
                 item = _ITEM.match(line)
                 if item:
                     entries.append(_scalar(item[1]))
@@ -113,7 +120,7 @@ class Note:
                         end = line_end + sum(map(len, block))
                 else:
                     break
-            raw = _uncomment(initial)
+            raw, self.comments[key] = _split_comment(initial)
             if raw.startswith(("|", ">")) and block:
                 separator = " " if raw.startswith(">") else "\n"
                 value = separator.join(line.strip() for line in block).strip()
@@ -127,17 +134,20 @@ class Note:
     def render(self, updates=None, body=None):
         updates = updates or {}
         body = self.body if body is None else body
-        if not updates:
-            return self.text[:len(self.text) - len(self.body)] + body
+        if not updates and body == self.body:
+            return self.text
         if self.opening and not self.closing:
             raise ValueError("笔记的 YAML 属性区缺少结束分隔线")
+        if not self.opening and not updates:
+            return body
         header = self.header
         replacements = []
         added = []
         for key, value in updates.items():
             if key in self.properties and self.properties[key] == value:
                 continue
-            line = f"{key}: {json.dumps(value, ensure_ascii=False, allow_nan=False)}{self.eol}"
+            encoded = json.dumps(value, ensure_ascii=False, allow_nan=False)
+            line = f"{key}: {encoded}{self.comments.get(key, '')}{self.eol}"
             if key in self.fields:
                 replacements.append((*self.fields[key], line))
             else:
@@ -157,7 +167,7 @@ def markdown_lines(text):
     fence = None
     fence_depth = 0
     offset = 0
-    for line in text.splitlines(keepends=True):
+    for line in StringIO(text, newline=""):
         quote = re.match(r"^(?: {0,3}>[ \t]?)+", line)
         depth = quote[0].count(">") if quote else 0
         if depth < fence_depth:
@@ -201,6 +211,8 @@ def _block_range(body, name):
     starts = []
     ends = []
     for offset, line in markdown_lines(body):
+        if line.startswith(("    ", "\t")):
+            continue
         if line.strip() == start_tag:
             starts.append(offset + len(line))
         elif line.strip() == end_tag:
@@ -218,16 +230,27 @@ def get_block(body, name):
 
 
 def update_block(body, name, content, heading=None):
-    eol = "\r\n" if "\r\n" in body else "\n"
-    inner = "".join(line + eol for line in content.splitlines())
     bounds = _block_range(body, name)
+    # A Windows editor may append CRLF annotations to an LF archive.
+    # Keep the existing block's own line ending for idempotent re-imports.
     if bounds:
-        return body[:bounds[0]] + inner + body[bounds[1]:]
-    prefix = body
-    if prefix and not prefix.endswith(eol):
-        prefix += eol
-    if prefix and not prefix.endswith(eol * 2):
-        prefix += eol
-    if heading:
-        prefix += heading + eol * 2
-    return prefix + f"<!-- obb:{name}:start -->" + eol + inner + f"<!-- obb:{name}:end -->" + eol
+        eol = "\r\n" if body.endswith("\r\n", 0, bounds[0]) else "\n"
+    else:
+        eol = "\r\n" if "\r\n" in body else "\n"
+    inner = "".join(line.rstrip("\r\n") + eol for line in StringIO(content, newline=""))
+    if bounds:
+        updated = body[:bounds[0]] + inner + body[bounds[1]:]
+    else:
+        prefix = body
+        if prefix and not prefix.endswith(eol):
+            prefix += eol
+        if prefix and not prefix.endswith(eol * 2):
+            prefix += eol
+        if heading:
+            prefix += heading + eol * 2
+        updated = prefix + f"<!-- obb:{name}:start -->" + eol + inner + f"<!-- obb:{name}:end -->" + eol
+    # An open code fence can make even an apparently well-formed new block invisible.
+    located = _block_range(updated, name)
+    if not located or updated[slice(*located)] != inner:
+        raise ValueError(f"无法定位 obb:{name} 标记，请检查未闭合的代码围栏")
+    return updated

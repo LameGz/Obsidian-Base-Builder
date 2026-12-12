@@ -1,0 +1,10 @@
+{
+  "host": "generic",
+  "session_id": "weekly-report-revised",
+  "title": "周报调整",
+  "date": "2026-12-08",
+  "messages": [
+    {"role": "user", "content": "为了给周五的例会留出准备时间，周报能提前一天交吗？"},
+    {"role": "assistant", "content": "决定：周报改为每周四提交。"}
+  ]
+}

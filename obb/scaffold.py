@@ -2,10 +2,13 @@
 
 import json
 import re
+from http.client import HTTPException
 from urllib.parse import quote
 from urllib.request import Request, urlopen
 
-from .config import DATA, DEFAULT_FOLDERS, HOME, json_text, read_json, read_text, write_text
+from .config import DATA, DEFAULT_FOLDERS, HOME, checked_write, json_text, read_json, read_text, write_text
+from .frontmatter import Note
+from .redaction import redact
 
 CORE_PLUGINS = (
     "bases", "properties", "daily-notes", "templates", "backlink", "bookmarks",
@@ -53,7 +56,8 @@ def taxonomy_sync(vault):
     if not source.is_file():
         raise ValueError("缺少 _taxonomy.json，请先运行 obb upgrade")
     target = vault.path(vault.folders["templates"], "_taxonomy.md")
-    return vault.relative(target), write_text(target, render_taxonomy(vault.taxonomy()))
+    expected = read_text(target) if target.is_file() else None
+    return vault.relative(target), checked_write(target, render_taxonomy(vault.taxonomy()), expected)
 
 
 def _base_for_vault(text, vault):
@@ -65,11 +69,42 @@ def _base_for_vault(text, vault):
     return re.sub("|".join(map(re.escape, replacements)), lambda m: replacements[m[0]], text)
 
 
+def _configure_engine(vault):
+    """Persist an explicit initial choice, but never silently switch an existing vault."""
+    if vault.requested_engine is None:
+        return
+    if vault.stored_config.get("template_engine", vault.engine) != vault.engine:
+        raise ValueError("--template-engine 与 .obb.json 的 template_engine 冲突，请先核对日记和模板设置")
+    daily = vault.path(".obsidian", "daily-notes.json")
+    if daily.is_file():
+        settings = read_json(daily)
+        if (not isinstance(settings, dict)
+                or settings.get("folder", vault.folders["daily"]) != vault.folders["daily"]
+                or bool(settings.get("template")) != (vault.engine == "core")):
+            raise ValueError("--template-engine 与已有 daily-notes.json 冲突，请先核对日记目录和模板")
+    plugin = vault.path(".obsidian", "plugins", "templater-obsidian", "data.json")
+    if vault.engine == "templater" and plugin.is_file():
+        settings = read_json(plugin)
+        rules = settings.get("folder_templates") if isinstance(settings, dict) else None
+        if not isinstance(rules, list) or not any(
+            isinstance(rule, dict) and rule.get("folder") == vault.folders["daily"] and rule.get("template")
+            for rule in rules
+        ):
+            raise ValueError("已有 Templater 配置缺少对应日记目录的模板规则，请先核对 folder_templates")
+    if vault.config_path.is_file():
+        raw = read_text(vault.config_path)
+        current = json.loads(raw.removeprefix("\ufeff"))
+        if current not in (vault.stored_config, vault.config):
+            raise ValueError(".obb.json 已被修改，请核对后重试")
+        if "template_engine" not in current:
+            updated = current | {"template_engine": vault.engine}
+            checked_write(vault.config_path, json_text(updated), raw)
+            vault.stored_config = updated
+
+
 def scaffold(vault, *, initialize=False, force=False, demo=False, install=False, report=print):
-    if initialize and not force and next(vault.notes(), None) is not None:
+    if initialize and not force and vault.root.exists() and next(vault.notes(), None) is not None:
         raise ValueError("目录已有笔记。请使用 obb upgrade；--force 可继续补齐缺少的文件")
-    if vault.engine == "templater" and initialize:
-        report("Templater 模式需在 Obsidian 中启用 Templater 和新文件触发。")
 
     def create(path, content):
         if path.exists() or path.is_symlink():
@@ -77,10 +112,14 @@ def scaffold(vault, *, initialize=False, force=False, demo=False, install=False,
                 raise ValueError(f"文件位置已被占用：{vault.relative(path)}")
             report(f"skipped {vault.relative(path)}")
             return
-        write_text(path, content)
+        checked_write(path, content, None)
         report(f"created {vault.relative(path)}")
 
     with vault.mutation():
+        if initialize:
+            _configure_engine(vault)
+            if vault.engine == "templater":
+                report("Templater 模式需在 Obsidian 中启用 Templater 和新文件触发。")
         for role in vault.folders:
             folder = vault.folder(role)
             existed = folder.is_dir()
@@ -127,8 +166,18 @@ def scaffold(vault, *, initialize=False, force=False, demo=False, install=False,
         for source in sorted((DATA / "bases").glob("*.base")):
             create(vault.path(vault.folders["boards"], source.name), _base_for_vault(read_text(source), vault))
         if demo:
+            existing = {}
+            for path in vault.notes():
+                uid = Note(read_text(path)).properties.get("uid")
+                if isinstance(uid, str) and uid.startswith("demo:"):
+                    existing[uid] = path
             for role, name in DEMOS.items():
-                create(vault.path(vault.folders[role], name), read_text(DATA / "demo" / name))
+                content = read_text(DATA / "demo" / name)
+                uid = Note(content).properties["uid"]
+                if uid in existing:
+                    report(f"示例 {uid} 已存在，保留 {redact(vault.relative(existing[uid]))[0]}")
+                    continue
+                create(vault.path(vault.folders[role], name), content)
 
     return install_plugins(vault, report) if install else []
 
@@ -140,11 +189,54 @@ def _download(url):
         return response.read().decode("utf-8-sig")
 
 
-def install_plugins(vault, report=print):
-    config = vault.path(".obsidian", "community-plugins.json")
-    enabled = read_json(config)
+def _enabled_plugins(raw):
+    enabled = json.loads(raw.removeprefix("\ufeff"))
     if not isinstance(enabled, list) or not all(isinstance(item, str) for item in enabled):
         raise ValueError("community-plugins.json 须为插件 ID 数组")
+    return enabled
+
+
+def _commit_plugin(vault, config, plugin_id, assets):
+    """Publish a downloaded release under the vault lock, rolling back failed writes."""
+    raw = read_text(config)
+    enabled = _enabled_plugins(raw)
+    updated = [item for item in enabled if not (plugin_id == "calendar-beta" and item == "calendar")]
+    if plugin_id not in updated:
+        updated.append(plugin_id)
+
+    # Snapshot all affected files first. Publish the manifest after the entry point
+    # and enable the plugin only once the entire release has been written.
+    staged = {vault.path(".obsidian", "plugins", plugin_id, name): assets[name]
+              for name in ("main.js", "styles.css", "manifest.json") if name in assets}
+    before = {path: read_text(path) if path.exists() else None for path in staged}
+    if updated != enabled:
+        before[config] = raw
+        staged[config] = json_text(updated)
+    written = []
+    try:
+        for path, content in staged.items():
+            if checked_write(path, content, before[path], writer=write_text):
+                written.append(path)
+    except Exception as error:
+        conflicts = []
+        for path in reversed(written):
+            try:
+                if before[path] is not None:
+                    checked_write(path, before[path], staged[path], writer=write_text)
+                elif path.is_symlink() or read_text(path) != staged[path]:
+                    conflicts.append(vault.relative(path))
+                else:
+                    path.unlink()
+            except (OSError, ValueError):
+                conflicts.append(vault.relative(path))
+        if conflicts:
+            raise OSError(f"{error}；以下文件未能回滚，请手动核对：{', '.join(conflicts)}") from error
+        raise
+
+
+def install_plugins(vault, report=print):
+    config = vault.path(".obsidian", "community-plugins.json")
+    _enabled_plugins(read_text(config))
     failures = []
     for plugin_id, repo in PLUGINS.items():
         try:
@@ -157,17 +249,12 @@ def install_plugins(vault, report=print):
                       if name in urls}
             if json.loads(assets["manifest.json"]).get("id") != plugin_id:
                 raise ValueError("manifest ID 与预期不一致")
+            if not assets["main.js"].strip():
+                raise ValueError("发布的 main.js 为空")
             with vault.mutation():
-                enabled = read_json(config)
-                for name, content in assets.items():
-                    write_text(vault.path(".obsidian", "plugins", plugin_id, name), content)
-                if plugin_id == "calendar-beta":
-                    enabled = [item for item in enabled if item != "calendar"]
-                if plugin_id not in enabled:
-                    enabled.append(plugin_id)
-                write_text(config, json_text(enabled))
+                _commit_plugin(vault, config, plugin_id, assets)
             report(f"installed {plugin_id}")
-        except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
+        except (OSError, HTTPException, ValueError, KeyError, TypeError, AttributeError) as error:
             failures.append(f"{plugin_id} 安装失败：{error}")
     return failures
 

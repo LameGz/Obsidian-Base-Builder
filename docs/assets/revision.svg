@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="540" viewBox="0 0 1280 540" role="img" aria-labelledby="title description">
+  <title id="title">周报周几交？两份合成会话的 CLI 实测</title>
+  <desc id="description">12 月 1 日确认周五提交，12 月 8 日复核前仍是周五，确认修订后仅查到周四。</desc>
+  <defs>
+    <pattern id="dots" patternUnits="userSpaceOnUse" width="24" height="24"><circle cx="12" cy="12" r="1" fill="#cbd5e1"/></pattern>
+    <linearGradient id="midnight" x2="1" y2="1"><stop stop-color="#0f172a"/><stop offset="1" stop-color="#1e3048"/></linearGradient>
+    <filter id="shade" x="-30%" y="-40%" width="165%" height="195%"><feDropShadow dx="0" dy="8" stdDeviation="9" flood-color="#0f172a" flood-opacity=".12"/></filter>
+  </defs>
+  <g font-family="Microsoft YaHei, Noto Sans CJK SC, PingFang SC, sans-serif">
+    <rect x="0" y="0" width="1280" height="540" rx="0" fill="#f8fafc" stroke="none" stroke-width="1"/>
+    <rect x="22" y="22" width="1236" height="496" rx="18" fill="#ffffff" stroke="#e2e8f0" stroke-width="1.2"/>
+    <text x="57" y="78" fill="#0f172a" font-size="33" font-weight="700" text-anchor="start">周报周几交？</text>
+    <text x="311" y="77" fill="#475569" font-size="20" font-weight="400" text-anchor="start">同一个问题，复核前后分别查一次。</text>
+    <rect x="993" y="52" width="224" height="32" rx="16" fill="#ccfbf1" stroke="none" stroke-width="1"/>
+    <text x="1105" y="73.25" fill="#0f766e" font-size="15" font-weight="700" text-anchor="middle">CLI 实测  /  两份合成会话</text>
+    <path d="M57 105 H1223" fill="none" stroke="#e2e8f0" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"/>
+    <rect x="56" y="137" width="557" height="243" rx="16" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.2"/>
+    <text x="84" y="179" fill="#64748b" font-size="19" font-weight="700" text-anchor="start">12 月 1 日</text>
+    <text x="205" y="179" fill="#475569" font-size="17" font-weight="500" text-anchor="start">首次确认</text>
+    <text x="83" y="258" fill="#0f172a" font-size="53" font-weight="700" text-anchor="start">周五</text>
+    <text x="84" y="308" fill="#0f172a" font-size="21" font-weight="600" text-anchor="start">决定：周报每周五提交。</text>
+    <text x="84" y="350" fill="#64748b" font-size="16" font-weight="500" text-anchor="start">来源</text>
+    <text x="136" y="350" fill="#2563eb" font-size="18" font-weight="600" text-anchor="start">[[周报约定]]</text>
+    <rect x="666" y="137" width="557" height="243" rx="16" fill="#f0fdfa" stroke="#5eead4" stroke-width="1.2"/>
+    <text x="694" y="179" fill="#0f766e" font-size="19" font-weight="700" text-anchor="start">12 月 8 日</text>
+    <text x="815" y="179" fill="#475569" font-size="17" font-weight="500" text-anchor="start">修订后</text>
+    <text x="693" y="258" fill="#0f766e" font-size="53" font-weight="700" text-anchor="start">周四</text>
+    <text x="694" y="308" fill="#0f172a" font-size="21" font-weight="600" text-anchor="start">决定：周报改为每周四提交。</text>
+    <text x="694" y="350" fill="#64748b" font-size="16" font-weight="500" text-anchor="start">来源</text>
+    <text x="746" y="350" fill="#0f766e" font-size="18" font-weight="600" text-anchor="start">[[周报调整]]</text>
+    <path d="M615 257 H657" fill="none" stroke="#0f766e" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M663 257 l-10 -5 v10 Z" fill="#0f766e" stroke="none" stroke-width="0" stroke-linecap="round" stroke-linejoin="round" transform="rotate(0 663 257)"/>
+    <rect x="56" y="410" width="1167" height="79" rx="12" fill="url(#midnight)" stroke="none" stroke-width="1"/>
+    <text x="82" y="458" fill="#99f6e4" font-size="20" font-weight="600" text-anchor="start" font-family="Consolas, Menlo, monospace">$ obb recall ./vault "周报周几交" --canonical-only</text>
+    <text x="1196" y="458" fill="#ffffff" font-size="19" font-weight="600" text-anchor="end">复核前仍为周五，确认后只返回周四。</text>
+  </g>
+</svg>

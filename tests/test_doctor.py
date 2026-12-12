@@ -84,4 +84,5 @@ class DoctorTests(unittest.TestCase):
         write_text(manifest, '{"id":"calendar-beta"}')
         self.assertIn("calendar-id", {issue["code"] for issue in doctor(self.vault)})
         write_text(config, '["calendar-beta"]')
+        write_text(manifest.with_name("main.js"), "// installed entry point")
         self.assertEqual(doctor(self.vault), [])
