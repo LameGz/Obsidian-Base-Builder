@@ -11,7 +11,7 @@
     <rect x="0" y="0" width="1280" height="400" rx="0" fill="url(#dots)" stroke="none" stroke-width="1"/>
     <rect x="22" y="22" width="1236" height="356" rx="18" fill="#ffffff" stroke="#e2e8f0" stroke-width="1.2" filter="url(#shade)"/>
     <rect x="66" y="67" width="278" height="32" rx="16" fill="#ccfbf1" stroke="none" stroke-width="1"/>
-    <text x="205" y="88.25" fill="#0f766e" font-size="15" font-weight="700" text-anchor="middle">OBSIDIAN BASE BUILDER  ·  2.0.1</text>
+    <text x="205" y="88.25" fill="#0f766e" font-size="15" font-weight="700" text-anchor="middle">OBSIDIAN BASE BUILDER  ·  2.1.0</text>
     <text x="64" y="164" fill="#0f172a" font-size="47" font-weight="700" text-anchor="start">把对话里的决定</text>
     <text x="64" y="225" fill="#0f172a" font-size="47" font-weight="700" text-anchor="start">留在 Obsidian 里</text>
     <text x="67" y="282" fill="#475569" font-size="20" font-weight="400" text-anchor="start">先存好会话，再挑出值得保留的结论。</text>

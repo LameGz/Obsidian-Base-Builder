@@ -1,5 +1,11 @@
 # 升级与迁移
 
+## 从 2.0.x 升级至 2.1.0
+
+1. 备份 Vault 与宿主配置，在副本上运行 `obb doctor ./vault-copy` 和 `obb review ./vault-copy`。新版本直接读取旧笔记，无需转换目录或创建数据库。从 2.0.0 升级时也要核对下节所列的历史会话 ID。
+2. 检查 `decision-conflict` 警告。新版本在发布疑似冲突的候选前会暂停。旧脚本需处理非零退出码，交给使用者选择替换或并存，避免自动追加 `--keep-both`。详见[复核规则](ARCHITECTURE.md#复核与冲突提示)。
+3. 需要自动提炼时，重新导出并替换宿主使用的 Hook，再设置 `OBB_AUTO_DISTILL=1`。默认仍只归档。`upgrade` 不覆盖已有模板和看板，想在旧看板上查看范围和约定名，可自行添加 `note.scope` 和 `note.decision_key` 两列。
+
 ## 从 2.0.0 升级至 2.0.1
 
 1. 备份 Vault 与宿主配置。新版 CLI 安装后用 `obb --version` 确认版本。在副本运行 `obb doctor ./vault-copy --strict`。若分类字典丢失，先从备份恢复自定义字典。直接运行 `upgrade` 会补入内置的默认字典。

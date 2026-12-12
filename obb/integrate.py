@@ -10,7 +10,8 @@ ROUTING = """# Obsidian 知识库路由
 - 使用用户确认的库目录，读取 `.obb.json` 确认各目录职责。
 - 先执行 `obb recall "<vault>" "<查询>" --canonical-only --json`，打开命中笔记复核来源与适用范围。需要普通项目和领域笔记时再去掉 `--canonical-only`。
 - 使用 `obb ingest` 把会话归档到专用目录。PARA 目录只接收经复核的知识或项目材料。
-- 提炼为 JSON 后用 `obb distill "<vault>" --from-json candidates.json` 提交待复核候选。
+- 同一项目的笔记可加 `--scope "<项目>"` 精确检索。按需用 `obb ingest "<vault>" --source "<文件>" --distill` 归档并提炼。
+- 结构化候选可带 scope 和 decision_key，用 `obb distill "<vault>" --from-json candidates.json` 提交。用 `obb review "<vault>" --json` 向用户展示冲突，等待用户决定是否替换或并存。
 - 保留人写的属性和正文。由用户决定哪些候选应晋升，复用时以当前证据和要求为准。
 """
 

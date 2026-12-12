@@ -169,6 +169,10 @@ class MemoryRegressions(unittest.TestCase):
                     promote(self.v, new, "memory", supersedes=uid)
                 self.assertLessEqual(len(recall(self.v, term)), 1)
                 if step > 1:
+                    before = {p: p.read_bytes() for p in self.v.notes()}
+                    with self.assertRaisesRegex(ValueError, "--keep-both"):
+                        promote(self.v, new, "memory", keep_both=True)
+                    self.assertEqual(before, {p: p.read_bytes() for p in self.v.notes()})
                     with self.assertRaises(ValueError):
                         promote(self.v, other, "memory", supersedes=uid)
                 self.assertLessEqual(len(recall(self.v, term)), 1)

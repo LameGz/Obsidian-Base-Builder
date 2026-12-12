@@ -11,9 +11,17 @@ from .redaction import redact
 
 _HAN = "\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\U00020000-\U000323af"
 _WORDS = re.compile(f"[{_HAN}]+|[a-z0-9]+(?:[-_][a-z0-9]+)*")
-_ACTIVE = ("projects", "areas", "resources", "memory")
+ACTIVE_ROLES = ("projects", "areas", "resources", "memory")
 _INACTIVE = {"inactive", "archived", "superseded", "retired", "done", "completed", "closed",
              "cancelled", "canceled", "draft", "pending", "rejected", "in-review", "in_review"}
+
+
+def is_active(props, include_sessions=False):
+    status = str(props.get("status") or "").strip().casefold()
+    review = str(props.get("review_status") or "").strip().casefold()
+    kind = str(props.get("type") or "").strip().casefold()
+    return (status not in _INACTIVE and review not in _INACTIVE and kind != "memory_candidate"
+            and (include_sessions or kind != "agent_session"))
 
 
 def tokens(text):
@@ -79,13 +87,13 @@ def _refresh_links(vault, rows):
 
 
 def recall(vault, query, *, top=5, include_sessions=False, include_all=False, domain=None,
-           canonical_only=False):
+           canonical_only=False, scope=None):
     if canonical_only and (include_sessions or include_all):
         raise ValueError("canonical_only 不能与 include_sessions 或 include_all 同用")
     terms = set(tokens(query))
     if not terms:
         return []
-    active = [vault.folder(role) for role in _ACTIVE]
+    active = [vault.folder(role) for role in ACTIVE_ROLES]
     sessions = vault.folder("sessions")
     archive = vault.folder("archive")
     excluded = [vault.folder(role) for role in ("templates", "boards")]
@@ -102,14 +110,10 @@ def recall(vault, query, *, top=5, include_sessions=False, include_all=False, do
             continue
         note = Note(read_text(path))
         props = note.properties
-        status = str(props.get("status") or "").strip().casefold()
         if canonical_only and props.get("canonical") is not True:
             continue
         if not include_all:
-            kind = str(props.get("type") or "").strip().casefold()
-            review = str(props.get("review_status") or "").strip().casefold()
-            if (status in _INACTIVE or review in _INACTIVE or kind == "memory_candidate"
-                    or (kind == "agent_session" and (not include_sessions or canonical_only))):
+            if not is_active(props, include_sessions):
                 continue
             # A writer can commit between reads of two separate notes. If we
             # saw its published successor, never return an earlier snapshot too.
@@ -117,6 +121,8 @@ def recall(vault, query, *, top=5, include_sessions=False, include_all=False, do
             if props.get("canonical") is True and isinstance(previous, str) and previous:
                 replaced.add(previous)
         if domain and domain != props.get("domain"):
+            continue
+        if scope is not None and scope != props.get("scope"):
             continue
         title = _display(props.get("title") or path.stem)
         tags = props.get("tags") or ""
@@ -136,6 +142,7 @@ def recall(vault, query, *, top=5, include_sessions=False, include_all=False, do
         frequencies.update(matches)
         if matches:
             hits = {term: counts[term] for term in matches}
+            status = str(props.get("status") or "").strip().casefold()
             candidates.append((path, props, title, body, status, len(matches.intersection(field_counts)),
                                hits, length))
     if not candidates or total_length == 0:
@@ -161,6 +168,7 @@ def recall(vault, query, *, top=5, include_sessions=False, include_all=False, do
         results.append({
             "title": title, "path": _display(vault.relative(path)), "wikilink": _display(vault.link(path)),
             "uid": _display(props.get("uid")), "status": _display(props.get("status")), "canonical": canonical,
+            "scope": _display(props.get("scope")), "decision_key": _display(props.get("decision_key")),
             "source_session": _display(props.get("source_session")), "score": round(score, 6),
             "source_session_uid": _display(props.get("source_session_uid")), "_body": body,
         })

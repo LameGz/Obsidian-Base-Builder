@@ -10,7 +10,7 @@
     <rect x="0" y="0" width="1280" height="750" rx="0" fill="#f8fafc" stroke="none" stroke-width="1"/>
     <rect x="22" y="22" width="1236" height="706" rx="18" fill="#ffffff" stroke="#e2e8f0" stroke-width="1.2"/>
     <text x="56" y="78" fill="#0f172a" font-size="30" font-weight="700" text-anchor="start">一条会话，怎样变成下次能查到的决定？</text>
-    <text x="1223" y="78" fill="#64748b" font-size="17" font-weight="600" text-anchor="end">Obsidian Base Builder   /   2.0.1</text>
+    <text x="1223" y="78" fill="#64748b" font-size="17" font-weight="600" text-anchor="end">Obsidian Base Builder   /   2.1.0</text>
     <path d="M56 100 H1224" fill="none" stroke="#e2e8f0" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"/>
     <text x="56" y="143" fill="#64748b" font-size="18" font-weight="700" text-anchor="start">资料从哪里来</text>
     <text x="399" y="143" fill="#64748b" font-size="18" font-weight="700" text-anchor="start">在本地知识库里处理</text>
@@ -53,8 +53,8 @@
     <circle cx="446" cy="420" r="15" fill="#0f766e"/>
     <text x="446" y="426" fill="#ffffff" font-size="17" font-weight="700" text-anchor="middle">3</text>
     <text x="472" y="427" fill="#0f766e" font-size="20" font-weight="700" text-anchor="start">人工复核</text>
-    <text x="793" y="425" fill="#0f766e" font-size="18" font-weight="700" text-anchor="end" font-family="Consolas, Menlo, monospace">promote</text>
-    <text x="437" y="462" fill="#475569" font-size="16" font-weight="400" text-anchor="start">你确认摘要后，再写成正式笔记。</text>
+    <text x="793" y="425" fill="#0f766e" font-size="18" font-weight="700" text-anchor="end" font-family="Consolas, Menlo, monospace">review → promote</text>
+    <text x="437" y="462" fill="#475569" font-size="16" font-weight="400" text-anchor="start">对照新旧决定，选择替换旧版或保留两条。</text>
     <rect x="417" y="496" width="398" height="94" rx="12" fill="#ffffff" stroke="#cbd5e1" stroke-width="1"/>
     <circle cx="446" cy="526" r="15" fill="#0f172a"/>
     <text x="446" y="532" fill="#ffffff" font-size="17" font-weight="700" text-anchor="middle">4</text>

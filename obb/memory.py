@@ -8,6 +8,7 @@ from pathlib import Path
 from uuid import uuid4
 
 from .config import available_note, checked_write, read_json, read_text, safe_component, slug, write_text
+from .decisions import Decisions
 from .frontmatter import Note, get_block, markdown_lines
 from .ingest import _turns_from_block
 from .redaction import redact
@@ -82,6 +83,13 @@ def _identity(source, kind, summary):
     return "v2:" + hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
 
+def _scoped_key(key, props):
+    """Keep identical statements in different projects independently reviewable."""
+    fields = [props.get(k) for k in ("scope", "domain", "subdomain", "decision_key")]
+    payload = json.dumps([key, *fields], ensure_ascii=False)
+    return "v3:" + hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+
 def _clean(value, name, *, required=False, preserve_indent=False):
     if value is None and not required:
         return None
@@ -113,7 +121,9 @@ def _normalize(item, sessions):
         "domain": _clean(item.get("domain"), "domain"),
         "subdomain": _clean(item.get("subdomain"), "subdomain"), "confidence": confidence,
     }
-    return details, summary, _identity(uid or source, kind, summary)
+    if item.get("decision_key") is not None:
+        details["decision_key"] = _clean(item["decision_key"], "decision_key", required=True)
+    return details, summary, _scoped_key(_identity(uid or source, kind, summary), details)
 
 
 def _extract(vault, session_paths):
@@ -138,7 +148,7 @@ def _existing_key(candidate, sessions, unresolved):
     """Upgrade the old case-folded key only when the original text is still identifiable."""
     props = candidate.properties
     key = props.get("candidate_key")
-    if not isinstance(key, str) or key.startswith("v2:"):
+    if not isinstance(key, str) or key.startswith(("v2:", "v3:")):
         return key if isinstance(key, str) else None
     try:
         parts = json.loads(key)
@@ -182,28 +192,42 @@ def _refresh_source(vault, path, details, key):
         checked_write(path, updated, candidate.text, writer=write_text)
 
 
-def distill(vault, session=None, from_json=None):
+def distill(vault, session=None, from_json=None, *, session_paths=None):
+    if sum(arg is not None for arg in (session, from_json, session_paths)) > 1:
+        raise ValueError("请只选择一种候选来源")
     with vault.mutation():
-        session_paths = list(vault.notes(vault.folder("sessions")))
+        archives = list(vault.notes(vault.folder("sessions")))
         sessions = _Sessions(vault)
-        for path in session_paths:
+        for path in archives:
             sessions.add(path, Note(read_text(path)).properties.get("uid"))
         if from_json:
             source = read_json(Path(from_json).expanduser())
             if not isinstance(source, list):
                 raise ValueError("候选文件须包含 JSON 数组")
         else:
-            scoped = [_note_path(vault, session)] if session else session_paths
+            scoped = [_note_path(vault, session)] if session else archives
+            if session_paths is not None:
+                scoped = list(dict.fromkeys(_note_path(vault, path) for path in session_paths))
+                if set(scoped).difference(archives):
+                    raise ValueError("批量提炼仅接受已归档的会话")
             source = _extract(vault, scoped)
         items = [_normalize(item, sessions) for item in source]
 
         folder = vault.folder("candidates")
         seen = {}
         unresolved = set()
+        # A v2 candidate may have gained a scope during manual review.
+        # Prefer a matching scoped input, then its original unscoped form.
+        imported = {identity for _, _, identity in items}
         for path in vault.notes(folder):
             candidate = Note(read_text(path))
             key = _existing_key(candidate, sessions, unresolved)
             if isinstance(key, str):
+                if key.startswith("v2:"):
+                    original = _scoped_key(key, {})
+                    key = _scoped_key(key, candidate.properties)
+                    if key not in imported and original in imported:
+                        key = original
                 if key in seen:
                     raise ValueError("存在重复的候选来源和摘要，请核对 candidate_key")
                 seen[key] = path
@@ -262,7 +286,35 @@ def _taxonomy_check(vault, domain, subdomain):
         raise ValueError(f"子领域与领域不匹配：{subdomain}")
 
 
-def promote(vault, candidate_path, to, domain=None, subdomain=None, supersedes=None):
+def review(vault):
+    """Read pending summaries and live conflicts without touching the vault."""
+    decisions = Decisions(vault)
+    folder = vault.folder("candidates")
+    for path in vault.notes():
+        if any(path.is_relative_to(root) for root in decisions.folders):
+            decisions.add(path, Note(read_text(path)))
+    rows = []
+    for path in vault.notes(folder):
+        note = Note(read_text(path))
+        props = note.properties
+        if props.get("review_status") not in ("pending", "approved"):
+            continue
+        row = {"path": redact(vault.relative(path))[0], "summary": "", "conflicts": []}
+        for key in ("uid", "scope", "domain", "subdomain", "decision_key", "source_session"):
+            value = props.get(key)
+            row[key] = redact(value)[0] if isinstance(value, str) else None
+        try:
+            row["summary"] = redact(_summary(note))[0]
+            row["conflicts"] = [match.display() for match in decisions.matches(props, row["summary"])]
+        except ValueError as error:
+            row["error"] = str(error)
+        rows.append(row)
+    return sorted(rows, key=lambda row: (not row["conflicts"], row["path"]))
+
+
+def promote(vault, candidate_path, to, domain=None, subdomain=None, supersedes=None, *, keep_both=False):
+    if supersedes and keep_both:
+        raise ValueError("--supersedes 与 --keep-both 不能同时使用")
     with vault.mutation():
         source = _note_path(vault, candidate_path)
         if not source.is_relative_to(vault.folder("candidates")):
@@ -289,6 +341,7 @@ def promote(vault, candidate_path, to, domain=None, subdomain=None, supersedes=N
         by_uid = {}
         targets = []
         successors = {}
+        decisions = Decisions(vault)
         sessions = _Sessions(vault)
         archive = vault.folder("sessions")
         excluded = (vault.folder("templates"), vault.folder("boards"))
@@ -296,6 +349,7 @@ def promote(vault, candidate_path, to, domain=None, subdomain=None, supersedes=N
             if any(path.is_relative_to(directory) for directory in excluded):
                 continue
             note = Note(read_text(path))
+            decisions.add(path, note)
             uid = note.properties.get("uid")
             if isinstance(uid, str):
                 by_uid.setdefault(uid, []).append((path, note))
@@ -320,6 +374,8 @@ def promote(vault, candidate_path, to, domain=None, subdomain=None, supersedes=N
             if supersedes and current.properties.get("supersedes") != supersedes:
                 raise ValueError("该候选已有不同的修订关系")
             supersedes = current.properties.get("supersedes")
+            if supersedes and keep_both:
+                raise ValueError("该候选已开始替代旧版，不能改用 --keep-both。请核对后重试原命令")
             if supersedes is not None and not isinstance(supersedes, str):
                 raise ValueError(f"{target.name} 的 supersedes 须为文本")
             new_uid = current.properties.get("uid")
@@ -341,6 +397,20 @@ def promote(vault, candidate_path, to, domain=None, subdomain=None, supersedes=N
                 "source_candidate": candidate_uid, **provenance, "domain": domain, "subdomain": subdomain,
                 "kind": _clean(props.get("kind"), "kind"), "scope": _clean(props.get("scope"), "scope"),
             }
+            if props.get("decision_key") is not None:
+                metadata["decision_key"] = _clean(props["decision_key"], "decision_key", required=True)
+            conflicts = decisions.matches(metadata, summary)
+            if len(conflicts) > 1 and not keep_both:
+                raise ValueError("有多条生效结论可能冲突。请先用 obb review 核对，区分范围或停用过期记录，"
+                                 "确认全部并存时使用 --keep-both。")
+            if conflicts and not keep_both and not any(old.uid == supersedes for old in conflicts):
+                choices = "\n".join(f"  {old.path}  --supersedes {old.uid}" for old in conflicts)
+                raise ValueError(redact("发现可能冲突的生效结论，已暂停发布。请用 obb review 核对。\n"
+                                        f"{choices}\n替换请指定上面的旧 UID，确认并存请用 --keep-both。")[0])
+            if keep_both and conflicts:
+                if any(redact(old.uid)[1] for old in conflicts):
+                    raise ValueError("旧笔记 UID 疑似包含凭据，请核对后再确认并存")
+                metadata["coexists_with"] = [old.uid for old in conflicts]
             if supersedes:
                 metadata["supersedes"] = supersedes
             created = Note(f"# {title}\n\n{summary}\n").render(metadata)

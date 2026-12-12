@@ -7,6 +7,7 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 
 from .config import DEFAULT_FOLDERS, HOME, read_json, read_text
+from .decisions import Decisions
 from .frontmatter import Note, markdown_lines, without_inline_code
 from .redaction import redact
 
@@ -216,6 +217,7 @@ def doctor(vault, stale_days=14):
     audited = []
     uids = defaultdict(list)
     properties = {}
+    decisions = Decisions(vault)
     exempt = [vault.folder(role) for role in _ORPHAN_EXEMPT]
     stale_cutoff = date.today() - timedelta(days=stale_days)
     for path in notes:
@@ -254,6 +256,7 @@ def doctor(vault, stale_days=14):
         if path.is_relative_to(vault.folder("templates")):
             continue
         properties[path] = props
+        decisions.add(path, note)
         if isinstance(uid, str) and uid.strip():
             uids[uid].append(path)
         elif uid is not None:
@@ -276,6 +279,9 @@ def doctor(vault, stale_days=14):
             elif not resolved:
                 add("warn", "broken-wikilink", path, f"找不到 [[{target}]]")
     _check_memory(vault, properties, uids, add)
+    for first, other in decisions.unresolved():
+        add("warn", "decision-conflict", vault.root / first.path,
+            f"与 {other.path} 的生效结论可能冲突，请核对两条笔记的范围与内容")
     for uid, matches in uids.items():
         if len(matches) > 1:
             for path in matches:

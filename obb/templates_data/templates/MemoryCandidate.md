@@ -3,6 +3,7 @@ type: memory_candidate
 uid:
 kind:
 scope:
+decision_key:
 source_session:
 domain:
 subdomain:

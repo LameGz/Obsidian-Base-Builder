@@ -32,12 +32,15 @@ def worker(vault, source, host):
     """Detached importer. Allow a live transcript to finish flushing before reading."""
     # Compare resolved paths throughout, including Windows short-name aliases.
     vault, source = vault.resolve(), source.resolve()
+    command = [sys.executable, "-m", "obb", "ingest", str(vault), "--host", host, "--source", str(source)]
+    if os.environ.get("OBB_AUTO_DISTILL") == "1":
+        command.append("--distill")
     for attempt, delay in enumerate((0.35, 1, 3), 1):
         time.sleep(delay)
         try:
             before = source.stat().st_mtime_ns
             result = subprocess.run(
-                [sys.executable, "-m", "obb", "ingest", str(vault), "--host", host, "--source", str(source)],
+                command,
                 stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                 timeout=120,
             )

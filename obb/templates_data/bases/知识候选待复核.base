@@ -9,6 +9,8 @@ views:
     order:
       - file.name
       - note.kind
+      - note.scope
+      - note.decision_key
       - note.source_session
       - note.confidence
       - file.mtime

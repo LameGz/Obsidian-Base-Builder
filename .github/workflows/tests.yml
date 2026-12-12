@@ -42,5 +42,7 @@ jobs:
           obb("init", "demo", "--with-demo")
           obb("doctor", "demo", "--strict")
           obb("integrate", "demo", "--target", "all")
+          queue = json.loads(obb("review", "demo", "--json"))
+          assert len(queue) == 1 and queue[0]["summary"] and not queue[0]["conflicts"], queue
           results = json.loads(obb("recall", "demo", "资料", "--canonical-only", "--json"))
           assert [row["uid"] for row in results] == ["demo:evergreen"], results
